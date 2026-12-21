@@ -1,0 +1,24 @@
+# ============================================================
+#  pizzalog.net/rdln — redirige a la build compilada en app/
+# ============================================================
+Options -Indexes
+
+# Nunca exponer archivos/carpetas ocultos (.git, .github, etc.)
+RedirectMatch 404 /\.
+
+# Bloquear acceso directo a código fuente, tests, docs y configs
+RedirectMatch 404 ^/rdln/(src|tests|scripts|docs|node_modules)/
+RedirectMatch 404 ^/rdln/(package(-lock)?\.json|tsconfig\.json|vite\.config\.ts|eslint\.config\.js|GDD\.md|README\.md)$
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /rdln/
+  RewriteRule ^$ app/ [R=302,L]
+  RewriteRule ^index\.html$ app/ [R=302,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "index\.html$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>

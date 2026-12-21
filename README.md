@@ -64,6 +64,14 @@ Resultados actuales sobre el motor real (50 semillas × 52 semanas):
 | `magnate_deuda` | $156.703.639 | 10.00 | 0.00 | 0/50 |
 | `caida_y_recuperacion` | $2.859.348 | 1.00 | 2.64 | 0/50 |
 
+## Despliegue en Ferozo (`pizzalog.net/rdln/app/`)
+
+El build compilado se publica en la subcarpeta `app/` con rutas relativas (`base: './'`):
+
+- Entrando a `https://pizzalog.net/rdln/` el [`.htaccess`](.htaccess) raíz redirige automáticamente a `https://pizzalog.net/rdln/app/` y bloquea el acceso directo a código fuente y archivos ocultos.
+- `npm run build:app` compila `dist/` y lo copia a `app/` conservando `app/.htaccess`.
+- El workflow [`.github/workflows/build-app.yml`](.github/workflows/build-app.yml) recompila y publica `app/` automáticamente en cada push a `main` que toque el frontend.
+
 ## Próximos pasos (Mobile / Capacitor)
 
 1. `npm install @capacitor/core @capacitor/cli @capacitor/preferences`
