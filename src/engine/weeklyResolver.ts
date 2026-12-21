@@ -92,6 +92,18 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
   // Recover weekly energy baseline
   state.energy = state.maxEnergy;
 
+  if (decisions.restThisWeek && state.prisonWeeksRemaining === 0) {
+    state.playerHeat = Math.max(0, state.playerHeat - 6);
+    state.rightHandLoyalty = clamp(state.rightHandLoyalty + 2, 0, 100);
+    headlines.push({
+      id: `hl_rest_${currentWeek}`,
+      week: currentWeek,
+      cityId: state.activeCityId,
+      severity: 'info',
+      text: 'Te tomaste la semana más tranqui para bajar el perfil y cuidar la cabeza.',
+    });
+  }
+
   // Toggle lawyer / accountant retainers
   if (decisions.toggleLawyer) {
     state.hasLawyer = !state.hasLawyer;

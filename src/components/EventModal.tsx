@@ -96,21 +96,22 @@ export function EventModal({
       {/* Exclusive City Event Dialog */}
       <dialog ref={eventDialogRef} aria-labelledby="city-event-title">
         {game.pendingEvent && (
-          <div className="tycoon-window overflow-hidden">
-            <div className="tycoon-titlebar">
-              <span className="flex items-center gap-1.5">
+          <div className="win95-window overflow-hidden">
+            <div className="win95-titlebar">
+              <span className="font-pixel text-sm flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
                 Evento de Plaza
               </span>
+              <span className="win95-ctrl" aria-hidden="true">!</span>
             </div>
-            <div className="p-4 space-y-3">
-              <h2 id="city-event-title" className="font-editorial text-2xl font-bold m-0 text-[#182433]">
+            <div className="p-3.5 space-y-2.5">
+              <h2 id="city-event-title" className="font-pixel text-xl font-bold m-0 text-[#111624] leading-tight">
                 {game.pendingEvent.titulo}
               </h2>
-              <p className="text-sm text-[#1a222d] leading-relaxed m-0">
+              <p className="text-xs text-[#263047] leading-relaxed m-0">
                 {game.pendingEvent.situacion}
               </p>
-              <div className="space-y-2 pt-1">
+              <div className="space-y-1.5 pt-1">
                 {game.pendingEvent.opciones.map((opt) => {
                   const ok = checkRequirement(opt.requisito);
                   return (
@@ -119,20 +120,20 @@ export function EventModal({
                       type="button"
                       disabled={!ok}
                       onClick={() => onChooseEventOption(opt.id)}
-                      className="tycoon-btn w-full text-left px-3 py-2.5 text-xs flex flex-col gap-0.5"
+                      className="win95-btn w-full text-left px-3 py-2 text-xs flex flex-col gap-0.5"
                     >
                       <span className="font-bold">{opt.texto}</span>
                       {typeof opt.probabilidad_exito === 'number' && (
-                        <span className="text-[11px] text-[#525d6b]">
-                          Tirada de suerte: {Math.round(opt.probabilidad_exito * 100)}% de éxito
+                        <span className="text-[11px] text-[#424d66]">
+                          Suerte: {Math.round(opt.probabilidad_exito * 100)}% de éxito
                         </span>
                       )}
                       {!ok && opt.requisito && (
                         <span className="text-[11px] text-[#991b1b]">
-                          No cumplís el requisito (
+                          Requisito no alcanzado (
                           {opt.requisito.calle ? `Calle ${opt.requisito.calle}` : ''}
                           {opt.requisito.reputacion ? `Rep ${opt.requisito.reputacion}` : ''}
-                          {opt.requisito.whiteCash ? `Caja ${formatARS(opt.requisito.whiteCash)}` : ''}
+                          {opt.requisito.whiteCash ? `Plata ${formatARS(opt.requisito.whiteCash)}` : ''}
                           )
                         </span>
                       )}
@@ -146,26 +147,25 @@ export function EventModal({
       </dialog>
 
       {/* Ambush Warning Dialog */}
-      <dialog
-        ref={ambushDialogRef}
-        aria-labelledby="ambush-title"
-        onClose={onCloseAmbush}
-      >
-        <div className="tycoon-window overflow-hidden border-[#450a0a]">
-          <div className="tycoon-titlebar" style={{ background: '#991b1b' }}>
-            <span className="flex items-center gap-1.5">
+      <dialog ref={ambushDialogRef} aria-labelledby="ambush-title" onClose={onCloseAmbush}>
+        <div className="win95-window overflow-hidden">
+          <div className="win95-titlebar" style={{ background: 'linear-gradient(90deg,#7f1d1d,#dc2626)' }}>
+            <span className="font-pixel text-sm flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-300" aria-hidden="true" />
               Advertencia de Emboscada
             </span>
+            <button type="button" onClick={onCloseAmbush} className="win95-ctrl cursor-pointer" aria-label="Cerrar">
+              ×
+            </button>
           </div>
-          <div className="p-4 space-y-3">
-            <h2 id="ambush-title" className="font-editorial text-2xl font-bold m-0 text-[#991b1b]">
+          <div className="p-3.5 space-y-2.5">
+            <h2 id="ambush-title" className="font-pixel text-xl font-bold m-0 text-[#991b1b]">
               Te marcaron el auto a la salida
             </h2>
-            <p className="text-sm leading-relaxed m-0">
-              Convergieron hostilidad rival crítica, mala racha en tu local principal y poca lealtad interna. Tenés <strong>esta semana</strong> para responder antes del ajuste de cuentas.
+            <p className="text-xs leading-relaxed m-0">
+              Convergieron hostilidad rival crítica, mala racha y poca lealtad interna. Tenés <strong>esta semana</strong> para reaccionar.
             </p>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <button
                 type="button"
                 disabled={game.whiteCash < cfg.ambushReinforceCost}
@@ -173,9 +173,9 @@ export function EventModal({
                   onResolveAmbush('reinforce_security');
                   onCloseAmbush();
                 }}
-                className="tycoon-btn w-full text-left px-3 py-2 text-xs"
+                className="win95-btn w-full text-left px-3 py-2 text-xs"
               >
-                <strong>Reforzar seguridad privada</strong> ({formatARS(cfg.ambushReinforceCost)}) — frena el ataque y sube custodia.
+                <strong>Reforzar seguridad privada</strong> ({formatARS(cfg.ambushReinforceCost)})
               </button>
               <button
                 type="button"
@@ -184,9 +184,9 @@ export function EventModal({
                   onResolveAmbush('pact');
                   onCloseAmbush();
                 }}
-                className="tycoon-btn w-full text-left px-3 py-2 text-xs"
+                className="win95-btn w-full text-left px-3 py-2 text-xs"
               >
-                <strong>Pactar tregua</strong> ({formatARS(cfg.ambushPactCost)}) — baja hostilidad rival y recupera lealtad.
+                <strong>Pactar tregua</strong> ({formatARS(cfg.ambushPactCost)})
               </button>
               <button
                 type="button"
@@ -195,16 +195,9 @@ export function EventModal({
                   onResolveAmbush('flee_city');
                   onCloseAmbush();
                 }}
-                className="tycoon-btn w-full text-left px-3 py-2 text-xs"
+                className="win95-btn w-full text-left px-3 py-2 text-xs"
               >
-                <strong>Salir de la ciudad</strong> ({formatARS(cfg.ambushFleeCost)}) — te reubicás de emergencia y bajás heat.
-              </button>
-              <button
-                type="button"
-                onClick={onCloseAmbush}
-                className="tycoon-btn w-full text-center px-3 py-1.5 text-xs text-[#525d6b]"
-              >
-                Cerrar por ahora (resuelve al avanzar semana)
+                <strong>Salir de la ciudad</strong> ({formatARS(cfg.ambushFleeCost)})
               </button>
             </div>
           </div>
@@ -213,44 +206,43 @@ export function EventModal({
 
       {/* Hard Game Over Dialog */}
       <dialog ref={deadDialogRef} aria-labelledby="dead-title">
-        <div className="tycoon-window overflow-hidden border-[#450a0a]">
-          <div className="tycoon-titlebar" style={{ background: '#450a0a' }}>
-            <span className="flex items-center gap-1.5">
-              <Skull className="w-4 h-4 text-red-300" aria-hidden="true" />
+        <div className="win95-window overflow-hidden">
+          <div className="win95-titlebar" style={{ background: 'linear-gradient(90deg,#450a0a,#991b1b)' }}>
+            <span className="font-pixel text-sm flex items-center gap-1.5">
+              <Skull className="w-4 h-4 text-red-200" aria-hidden="true" />
               Fin de la Partida
             </span>
           </div>
           <div className="p-4 space-y-3 text-center">
-            <h2 id="dead-title" className="font-editorial text-2xl font-bold m-0 text-[#991b1b]">
-              Ajuste de cuentas en la noche
+            <h2 id="dead-title" className="font-pixel text-2xl font-bold m-0 text-[#991b1b]">
+              Ajuste de cuentas
             </h2>
-            <p className="text-sm text-[#1a222d] m-0">
-              No hubo salida después de la advertencia. Llegaste hasta la semana <strong>{game.week}</strong> con escalafón <strong>{game.escalafon}</strong>.
+            <p className="text-xs text-[#263047] m-0">
+              No hubo escape tras la advertencia. Llegaste a la semana <strong>{game.week}</strong> con escalafón <strong>{game.escalafon}</strong>.
             </p>
             <button
               type="button"
               onClick={() => onResetGame()}
-              className="tycoon-btn tycoon-btn-danger px-4 py-2.5 text-sm font-bold"
+              className="cta-close-week w-full py-2.5 font-pixel text-base font-bold"
             >
-              Empezar una nueva partida
+              Empezar nueva partida »
             </button>
           </div>
         </div>
       </dialog>
 
       {/* New Game / Seed Dialog */}
-      <dialog
-        ref={newGameDialogRef}
-        aria-labelledby="new-game-title"
-        onClose={onCloseNewGame}
-      >
-        <div className="tycoon-window overflow-hidden">
-          <div className="tycoon-titlebar">
-            <span>Configurar Partida</span>
+      <dialog ref={newGameDialogRef} aria-labelledby="new-game-title" onClose={onCloseNewGame}>
+        <div className="win95-window overflow-hidden">
+          <div className="win95-titlebar">
+            <span className="font-pixel text-sm">Configurar Partida</span>
+            <button type="button" onClick={onCloseNewGame} className="win95-ctrl cursor-pointer" aria-label="Cerrar">
+              ×
+            </button>
           </div>
           <form
             method="dialog"
-            className="p-4 space-y-3"
+            className="p-3.5 space-y-2.5"
             onSubmit={(e) => {
               e.preventDefault();
               const parsed = Number(seedInput);
@@ -258,11 +250,11 @@ export function EventModal({
               onCloseNewGame();
             }}
           >
-            <h2 id="new-game-title" className="font-editorial text-xl font-bold m-0">
-              Nueva partida determinista
+            <h2 id="new-game-title" className="font-pixel text-lg font-bold m-0">
+              Nueva partida
             </h2>
             <div>
-              <label htmlFor="seed-input" className="block text-xs font-bold uppercase text-[#525d6b] mb-1">
+              <label htmlFor="seed-input" className="block text-[11px] font-bold uppercase text-[#424d66] mb-1">
                 Semilla RNG
               </label>
               <input
@@ -270,35 +262,31 @@ export function EventModal({
                 type="number"
                 value={seedInput}
                 onChange={(e) => setSeedInput(e.target.value)}
-                className="w-full tycoon-inset px-2.5 py-2 text-sm font-mono-num"
+                className="w-full win95-inset px-2 py-1.5 text-sm font-mono-num"
               />
             </div>
             <div>
-              <label htmlFor="city-start-select" className="block text-xs font-bold uppercase text-[#525d6b] mb-1">
+              <label htmlFor="city-start-select" className="block text-[11px] font-bold uppercase text-[#424d66] mb-1">
                 Plaza inicial
               </label>
               <select
                 id="city-start-select"
                 value={cityInput}
                 onChange={(e) => setCityInput(e.target.value as CityId)}
-                className="w-full tycoon-inset px-2.5 py-2 text-sm"
+                className="w-full win95-inset px-2 py-1.5 text-sm"
               >
-                <option value="cordoba">Córdoba (recomendada MVP)</option>
+                <option value="cordoba">Córdoba (principal)</option>
                 <option value="tucuman">Tucumán</option>
                 <option value="santiago_del_estero">Santiago del Estero</option>
                 <option value="moron">Morón</option>
               </select>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onCloseNewGame}
-                className="tycoon-btn px-3 py-1.5 text-xs"
-              >
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={onCloseNewGame} className="win95-btn px-3 py-1.5 text-xs font-bold">
                 Cancelar
               </button>
-              <button type="submit" className="tycoon-btn tycoon-btn-primary px-4 py-1.5 text-xs">
-                Iniciar partida
+              <button type="submit" className="cta-close-week px-4 py-1.5 font-pixel text-sm font-bold">
+                Iniciar »
               </button>
             </div>
           </form>

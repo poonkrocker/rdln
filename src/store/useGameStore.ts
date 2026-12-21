@@ -6,16 +6,38 @@ import {
   resolveEventChoice,
   resolveWeek,
 } from '../engine';
-import type { AmbushResponse, CityId, GameState, WeeklyDecisions } from '../types';
+import type {
+  AmbushResponse,
+  CityId,
+  GameState,
+  ShowReport,
+  WeeklyDecisions,
+  WeeklyHeadline,
+} from '../types';
 import { tycoonStorageAdapter } from './storageAdapter';
 
 export interface StagedDecisions extends WeeklyDecisions {
   workBaseShift: boolean;
+  restThisWeek: boolean;
+}
+
+export interface WeekSummary {
+  previousWeek: number;
+  nextWeek: number;
+  whiteDelta: number;
+  blackDelta: number;
+  heatDelta: number;
+  escalafonUp: boolean;
+  newEscalafon: number;
+  arrested: boolean;
+  showReport: ShowReport | null;
+  headlines: WeeklyHeadline[];
 }
 
 const DEFAULT_STAGED: StagedDecisions = {
   workBaseShift: true,
-  extraGigId: 'gig_legal_volanteo',
+  restThisWeek: false,
+  extraGigId: null,
   showBooking: null,
   buyBarConcession: false,
   purchaseVenueId: null,
@@ -38,8 +60,10 @@ const DEFAULT_STAGED: StagedDecisions = {
 interface GameStoreState {
   game: GameState;
   staged: StagedDecisions;
+  lastWeekSummary: WeekSummary | null;
   updateStaged: (patch: Partial<StagedDecisions>) => void;
   clearStaged: () => void;
+  dismissWeekSummary: () => void;
   advanceWeek: (override?: Partial<WeeklyDecisions>) => void;
   chooseEventOption: (optionId: string) => void;
   resolveAmbush: (response: AmbushResponse) => void;
@@ -59,6 +83,7 @@ export const useGameStore = create<GameStoreState>()(
     (set, get) => ({
       game: createInitialGameState(20260401, 'cordoba'),
       staged: { ...DEFAULT_STAGED },
+      lastWeekSummary: null,
 
       updateStaged: (patch) =>
         set((state) => ({
@@ -70,16 +95,35 @@ export const useGameStore = create<GameStoreState>()(
           staged: { ...DEFAULT_STAGED },
         }),
 
+      dismissWeekSummary: () => set({ lastWeekSummary: null }),
+
       advanceWeek: (override) => {
         const { game, staged } = get();
         const merged: WeeklyDecisions = { ...staged, ...override };
         const nextGame = resolveWeek(game, merged);
+
+        const summary: WeekSummary = {
+          previousWeek: game.week,
+          nextWeek: nextGame.week,
+          whiteDelta: nextGame.whiteCash - game.whiteCash,
+          blackDelta: nextGame.blackCash - game.blackCash,
+          heatDelta: nextGame.playerHeat - game.playerHeat,
+          escalafonUp: nextGame.escalafon > game.escalafon,
+          newEscalafon: nextGame.escalafon,
+          arrested: nextGame.timesArrested > game.timesArrested,
+          showReport:
+            nextGame.lastShowReport && nextGame.lastShowReport.week === game.week
+              ? nextGame.lastShowReport
+              : null,
+          headlines: nextGame.weeklyDigest.slice(0, 4),
+        };
+
         set({
           game: nextGame,
+          lastWeekSummary: nextGame.isDead ? null : summary,
           staged: {
             ...DEFAULT_STAGED,
-            workBaseShift: true,
-            extraGigId: nextGame.prisonWeeksRemaining > 0 ? null : 'gig_legal_volanteo',
+            workBaseShift: nextGame.prisonWeeksRemaining === 0,
           },
         });
       },
@@ -94,11 +138,12 @@ export const useGameStore = create<GameStoreState>()(
         const { game } = get();
         const nextGame = resolveWeek(game, {
           workBaseShift: true,
-          extraGigId: 'gig_legal_volanteo',
+          extraGigId: null,
           ambushResponse: response,
         });
         set({
           game: nextGame,
+          lastWeekSummary: null,
           staged: { ...DEFAULT_STAGED },
         });
       },
@@ -190,6 +235,7 @@ export const useGameStore = create<GameStoreState>()(
         set({
           game: createInitialGameState(nextSeed, cityId ?? 'cordoba'),
           staged: { ...DEFAULT_STAGED },
+          lastWeekSummary: null,
         });
       },
     }),

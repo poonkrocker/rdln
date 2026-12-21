@@ -1,168 +1,93 @@
 import { useState } from 'react';
-import { ActionPlannerPanel } from './components/ActionPlannerPanel';
-import { CityMapPanel } from './components/CityMapPanel';
 import { EventModal } from './components/EventModal';
-import { LedgerTable } from './components/LedgerTable';
-import { RivalsAndStatsPanel } from './components/RivalsAndStatsPanel';
-import { TopStatusBar } from './components/TopStatusBar';
-import { WorldDigestPanel } from './components/WorldDigestPanel';
-import { getCityById } from './engine';
+import { GameHud } from './components/GameHud';
+import { SceneBanner } from './components/SceneBanner';
+import { WeekSummaryModal } from './components/WeekSummaryModal';
+import { Win95MainWindow, type WindowView } from './components/Win95MainWindow';
+import { getExtraGigById } from './engine';
 import { useGameStore } from './store/useGameStore';
-
-type ActiveTab = 'planner' | 'map' | 'world' | 'rivals' | 'ledger';
-
-const TABS: Array<{ id: ActiveTab; label: string }> = [
-  { id: 'planner', label: 'Agenda Semanal' },
-  { id: 'map', label: 'Mapa y Locales' },
-  { id: 'world', label: 'Boletín y Plazas' },
-  { id: 'rivals', label: 'Rivales y Carrera' },
-  { id: 'ledger', label: 'Libro Contable' },
-];
 
 export function App() {
   const {
     game,
     staged,
+    lastWeekSummary,
     updateStaged,
     advanceWeek,
+    dismissWeekSummary,
     chooseEventOption,
     resolveAmbush,
-    quickBuyVenue,
-    quickBuyLot,
-    quickInvestPermit,
-    quickTravelToCity,
-    quickStartStudy,
-    quickSabotageOwner,
-    quickMendOwner,
     resetGame,
   } = useGameStore();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('planner');
+  const [view, setView] = useState<WindowView>('home');
   const [showNewGame, setShowNewGame] = useState(false);
   const [showAmbush, setShowAmbush] = useState(false);
 
-  const activeCity = getCityById(game.activeCityId);
+  // Live 0–10 energy calculation mirroring the player's planned week
+  const selectedGig = staged.extraGigId ? getExtraGigById(staged.extraGigId) : undefined;
+  let energyCommitted = 0;
+  if (game.prisonWeeksRemaining === 0) {
+    if (staged.workBaseShift) energyCommitted += 3;
+    if (selectedGig) energyCommitted += Math.max(1, Math.round(selectedGig.energyCost / 10));
+    if (staged.showBooking) energyCommitted += 2;
+    if (staged.enrollStudyId) energyCommitted += 1;
+    if (staged.mendRelationOwnerId || staged.sabotageOwnerId) energyCommitted += 1;
+    if (staged.restThisWeek) energyCommitted = Math.max(0, energyCommitted - 2);
+  }
+  const energyAvailable = Math.max(0, Math.min(10, 10 - energyCommitted));
 
-  const handleSelectVenueForShow = (venueId: string) => {
-    const firstArtist = game.artists.find((a) => a.stage !== 'retirado');
-    updateStaged({
-      showBooking: {
-        venueId,
-        artistId: staged.showBooking?.artistId ?? firstArtist?.id ?? '',
-        ticketPriceFactor: staged.showBooking?.ticketPriceFactor ?? 1,
-      },
-    });
-    setActiveTab('planner');
+  const handleCloseWeek = () => {
+    advanceWeek();
+    setView('home');
   };
 
   return (
-    <div
-      className="min-h-screen p-2.5 sm:p-4 max-w-6xl mx-auto flex flex-col gap-3"
-      style={
-        activeCity
-          ? ({ '--accent-city': activeCity.ui.color_acento } as React.CSSProperties)
-          : undefined
-      }
-    >
-      <TopStatusBar
+    <div className="game-shell">
+      <GameHud
         game={game}
-        onOpenNewGame={() => setShowNewGame(true)}
+        energyAvailable={energyAvailable}
+        energyCommitted={energyCommitted}
         onOpenAmbushModal={() => setShowAmbush(true)}
       />
 
-      {/* Main Window Shell with Accessible Single-Row Tabs */}
-      <main className="tycoon-window flex-1 flex flex-col overflow-hidden">
-        <div role="tablist" aria-label="Vistas principales de gestión" className="tycoon-tablist">
-          {TABS.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`tab-${tab.id}`}
-                aria-selected={selected}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
-                onKeyDown={(e) => {
-                  const idx = TABS.findIndex((t) => t.id === tab.id);
-                  if (e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    const next = TABS[(idx + 1) % TABS.length]!;
-                    setActiveTab(next.id);
-                  } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    const prev = TABS[(idx - 1 + TABS.length) % TABS.length]!;
-                    setActiveTab(prev.id);
-                  }
-                }}
-                className="tycoon-tab"
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      <SceneBanner
+        game={game}
+        onOpenDiario={() => setView(view === 'diario' ? 'home' : 'diario')}
+        onOpenLibro={() => setView(view === 'libro' ? 'home' : 'libro')}
+        onOpenNewGame={() => setShowNewGame(true)}
+      />
 
-        <div
-          role="tabpanel"
-          aria-labelledby={`tab-${activeTab}`}
-          className="p-3 flex-1 bg-[#efe8d8]"
-        >
-          {activeTab === 'planner' && (
-            <ActionPlannerPanel
-              game={game}
-              staged={staged}
-              onUpdateStaged={updateStaged}
-              onAdvanceWeek={() => advanceWeek()}
-            />
-          )}
+      <main className="flex-1 flex flex-col pb-2.5">
+        <Win95MainWindow
+          game={game}
+          staged={staged}
+          view={view}
+          energyAvailable={energyAvailable}
+          onChangeView={setView}
+          onUpdateStaged={updateStaged}
+        />
 
-          {activeTab === 'map' && (
-            <CityMapPanel
-              game={game}
-              stagedVenueId={staged.purchaseVenueId}
-              stagedLotId={staged.purchaseLotId}
-              stagedPermitId={staged.investPermitLotId}
-              onToggleBuyVenue={quickBuyVenue}
-              onToggleBuyLot={quickBuyLot}
-              onToggleInvestPermit={quickInvestPermit}
-              onSelectVenueForShow={handleSelectVenueForShow}
-            />
-          )}
-
-          {activeTab === 'world' && (
-            <WorldDigestPanel
-              game={game}
-              stagedTravelCityId={staged.travelToCityId}
-              onToggleTravel={quickTravelToCity}
-            />
-          )}
-
-          {activeTab === 'rivals' && (
-            <RivalsAndStatsPanel
-              game={game}
-              stagedStudyId={staged.enrollStudyId}
-              stagedSabotageId={staged.sabotageOwnerId}
-              stagedMendId={staged.mendRelationOwnerId}
-              onToggleStudy={quickStartStudy}
-              onToggleSabotage={quickSabotageOwner}
-              onToggleMend={quickMendOwner}
-            />
-          )}
-
-          {activeTab === 'ledger' && <LedgerTable entries={game.transactionLog} />}
+        <div className="px-3 pt-2.5 mt-auto">
+          <button
+            type="button"
+            disabled={game.isDead}
+            onClick={handleCloseWeek}
+            className="cta-close-week w-full py-3 font-pixel text-2xl font-bold tracking-wide flex items-center justify-center gap-2"
+          >
+            <span>Cerrar semana</span>
+            <span className="text-[#ffd93b]" aria-hidden="true">
+              »
+            </span>
+          </button>
         </div>
       </main>
 
-      <footer className="text-[11px] text-[#525d6b] flex flex-wrap items-center justify-between gap-2 px-1">
-        <span>
-          El Rey de la Noche · v0.1.0 (GDD v3.4) · Semilla <code className="font-mono-num">{game.rngSeed}</code>
-        </span>
-        <span>
-          Persistencia local lista para Capacitor · Motor determinista en TypeScript
-        </span>
-      </footer>
+      <WeekSummaryModal
+        summary={lastWeekSummary}
+        blockedByOtherModal={Boolean(game.pendingEvent) || game.isDead || showAmbush}
+        onDismiss={dismissWeekSummary}
+      />
 
       <EventModal
         game={game}

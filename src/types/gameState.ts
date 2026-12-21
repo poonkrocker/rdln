@@ -163,6 +163,7 @@ export interface ShowBookingDecision {
 
 export interface WeeklyDecisions {
   workBaseShift: boolean;
+  restThisWeek?: boolean;
   extraGigId?: string | null;
   showBooking?: ShowBookingDecision | null;
   buyBarConcession?: boolean;
