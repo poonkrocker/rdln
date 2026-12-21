@@ -1,3 +1,4 @@
+export * from './botSimulator';
 export * from './dataLoader';
 export * from './economyConfig';
 export * from './initialState';

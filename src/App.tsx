@@ -55,6 +55,7 @@ export function App() {
         game={game}
         onOpenDiario={() => setView(view === 'diario' ? 'home' : 'diario')}
         onOpenLibro={() => setView(view === 'libro' ? 'home' : 'libro')}
+        onOpenBots={() => setView(view === 'bots' ? 'home' : 'bots')}
         onOpenNewGame={() => setShowNewGame(true)}
       />
 

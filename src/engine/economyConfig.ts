@@ -55,41 +55,48 @@ export interface LegalAndArrestConfig {
   ambushFleeCost: number;
 }
 
+export const SHOW_MIN_ESCALAFON_BY_TIER: Record<VenueTier, number> = {
+  micro: 1,
+  small: 3,
+  medium: 5,
+  large: 7,
+};
+
 export const ECONOMY_CONFIG: EconomyConfig = {
   baseWeeklyLivingCost: 110_000,
   baseLegalGigPay: 145_000,
   wageByEscalafon: {
     1: 145_000,
-    2: 185_000,
-    3: 240_000,
-    4: 320_000,
-    5: 420_000,
-    6: 560_000,
-    7: 740_000,
-    8: 980_000,
-    9: 1_300_000,
-    10: 1_850_000,
+    2: 175_000,
+    3: 215_000,
+    4: 270_000,
+    5: 340_000,
+    6: 430_000,
+    7: 550_000,
+    8: 700_000,
+    9: 900_000,
+    10: 1_200_000,
   },
   ticketBaseByVenueTier: {
-    micro: 4_500,
-    small: 6_000,
-    medium: 8_500,
-    large: 12_000,
+    micro: 3_200,
+    small: 4_500,
+    medium: 6_200,
+    large: 8_500,
   },
   rentBaseByVenueTier: {
-    micro: 240_000,
-    small: 650_000,
-    medium: 1_650_000,
+    micro: 150_000,
+    small: 520_000,
+    medium: 1_450_000,
     large: 4_200_000,
   },
   securityBaseByVenueTier: {
-    micro: 120_000,
-    small: 260_000,
-    medium: 540_000,
-    large: 1_300_000,
+    micro: 65_000,
+    small: 220_000,
+    medium: 520_000,
+    large: 1_400_000,
   },
-  barSpendPerAttendeeBase: 8_500,
-  barMarginRatio: 0.52,
+  barSpendPerAttendeeBase: 5_000,
+  barMarginRatio: 0.45,
   luckRange: [0.8, 1.25],
   weeklyDebtInterestRate: 0.04,
   maxLoanByEscalafon: 950_000,
@@ -109,18 +116,20 @@ export const ECONOMY_CONFIG: EconomyConfig = {
 };
 
 /**
- * Balanced bar concession parameters (~10-week payback at moderate reputation).
- * Prevents the v3.3 starter simulateBots exploit where a single debt-funded
- * concession yielded extreme week-1 ROI.
+ * Balanced bar concession parameters (~11-14 week payback depending on reputation).
  */
 export const CONCESSION_CONFIG: ConcessionConfig = {
   acquisitionCost: 850_000,
-  weeklyOverhead: 300_000,
-  baseWeeklyRevenue: 1_850_000,
-  revenuePerReputation: 7_000,
+  weeklyOverhead: 280_000,
+  baseWeeklyRevenue: 1_550_000,
+  revenuePerReputation: 3_500,
   shareRatio: 0.2,
   maxConcessionsBase: 4,
 };
+
+export function getMaxBarConcessions(escalafon: number): number {
+  return Math.min(CONCESSION_CONFIG.maxConcessionsBase, Math.max(1, escalafon) + 1);
+}
 
 /**
  * Canonical single source of truth for raid, prison, forfeiture, and ambush rules.

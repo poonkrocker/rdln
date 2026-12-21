@@ -45,6 +45,7 @@ export interface ShowReport {
   rentCost: number;
   securityCost: number;
   artistCachet: number;
+  upfrontCost: number;
   netProfit: number;
   venueHeatDelta: number;
 }

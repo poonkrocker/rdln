@@ -57,12 +57,18 @@ npm run build       # Compilar bundle de producción
 
 Resultados actuales sobre el motor real (50 semillas × 52 semanas):
 
-| Perfil | Patrimonio prom. | Escalafón prom. | Arrestos prom. | Soft-locks |
-|---|---:|---:|---:|---:|
-| `conservador` | $19.068.668 | 3.00 | 0.00 | 0/50 |
-| `agresivo_calle` | -$319.565 | 1.00 | 6.06 | 0/50 |
-| `magnate_deuda` | $156.703.639 | 10.00 | 0.00 | 0/50 |
-| `caida_y_recuperacion` | $2.859.348 | 1.00 | 2.64 | 0/50 |
+| Perfil | Patrimonio prom. | Máximo | Escalafón prom. | Arrestos prom. | Soft-locks |
+|---|---:|---:|---:|---:|---:|
+| `conservador` | $11.490.141 | $12.381.929 | 3.00 | 0.00 | 0/50 |
+| `agresivo_calle` | -$319.565 | $854.763 | 1.00 | 6.06 | 0/50 |
+| `magnate_deuda` | $10.816.575 | $13.917.211 | 7.00 | 0.00 | 0/50 |
+| `exploit_shows` | $7.169.719 | $9.877.297 | 2.96 | 0.00 | 0/50 |
+| `caida_y_recuperacion` | $2.859.348 | $3.088.135 | 1.00 | 2.64 | 0/50 |
+
+### Cómo correr las pruebas con bots
+1. **En la web online:** abrí `https://pizzalog.net/elrey/app/`, tocá el ícono de matraz (Laboratorio) arriba a la derecha de la escena, elegí 10/20/50 semillas y tocá **Correr simulación »**.
+2. **En tu terminal local:** `npm run sim:bots` (falla con código `1` si aparece algún soft-lock).
+3. **En GitHub Actions:** el workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `npm run sim:bots` automáticamente en cada push o PR a `main`.
 
 ## Despliegue en Ferozo (`pizzalog.net/elrey/app/`)
 

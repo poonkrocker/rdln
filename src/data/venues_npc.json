@@ -62,6 +62,24 @@
       ],
       "venues": [
         {
+          "id": "cba_bar_esquina_alberdi",
+          "cityId": "cordoba",
+          "name": "Bar La Esquina",
+          "neighborhood": "Alberdi",
+          "tier": "micro",
+          "capacity": 220,
+          "ownerId": "owner_cba_valdez",
+          "status": "open",
+          "permitStatus": "approved",
+          "priceMultiplier": 0.95,
+          "rentIndex": 0.95,
+          "neighborFriction": 0.45,
+          "condition": 74,
+          "heat": 18,
+          "preferredGenres": ["cuarteto", "cumbia"],
+          "salePrice": 1250000
+        },
+        {
           "id": "cba_sala_centro",
           "cityId": "cordoba",
           "name": "Sala del Centro",

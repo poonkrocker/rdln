@@ -1,4 +1,4 @@
-import { BookOpen, Newspaper, Settings } from 'lucide-react';
+import { BookOpen, FlaskConical, Newspaper, Settings } from 'lucide-react';
 import { getCityById, getEscalafonLabel } from '../engine';
 import type { GameState } from '../types';
 import { seasonLabel } from '../utils/format';
@@ -7,6 +7,7 @@ interface SceneBannerProps {
   game: GameState;
   onOpenDiario: () => void;
   onOpenLibro: () => void;
+  onOpenBots: () => void;
   onOpenNewGame: () => void;
 }
 
@@ -14,6 +15,7 @@ export function SceneBanner({
   game,
   onOpenDiario,
   onOpenLibro,
+  onOpenBots,
   onOpenNewGame,
 }: SceneBannerProps) {
   const city = getCityById(game.activeCityId);
@@ -69,6 +71,15 @@ export function SceneBanner({
         >
           <BookOpen className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
           <span className="hidden sm:inline">Libro</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenBots}
+          className="scene-pill-btn p-1"
+          title="Lab de Economía (simular bots)"
+          aria-label="Abrir laboratorio de bots de economía"
+        >
+          <FlaskConical className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
         </button>
         <button
           type="button"

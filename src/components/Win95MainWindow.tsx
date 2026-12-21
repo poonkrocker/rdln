@@ -1,15 +1,21 @@
+import { useState } from 'react';
 import { ArrowLeft, CheckSquare, Square, X } from 'lucide-react';
 import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
+  SHOW_MIN_ESCALAFON_BY_TIER,
   STUDY_CATALOG,
+  canBookShow,
   checkEscalafonCriteria,
   estimateConcessionNetProfit,
+  estimateShowRange,
   getCities,
   getCityById,
   getExtraGigs,
-  resolveShow,
+  getMaxBarConcessions,
+  runAllBotSimulations,
+  type BotProfileSummary,
 } from '../engine';
 import type { StagedDecisions } from '../store/useGameStore';
 import type { GameState } from '../types';
@@ -40,7 +46,8 @@ export type WindowView =
   | 'fecha'
   | 'barra'
   | 'diario'
-  | 'libro';
+  | 'libro'
+  | 'bots';
 
 interface Win95MainWindowProps {
   game: GameState;
@@ -60,6 +67,7 @@ const VIEW_TITLES: Record<WindowView, string> = {
   barra: 'Barra y Locales',
   diario: 'La Noche Hoy',
   libro: 'Libro Contable',
+  bots: 'Lab de Bots (Economía)',
 };
 
 export function Win95MainWindow({
@@ -321,6 +329,8 @@ export function Win95MainWindow({
         {view === 'diario' && <DiarioView game={game} />}
 
         {view === 'libro' && <LedgerTable entries={game.transactionLog} />}
+
+        {view === 'bots' && <BotsLabView />}
       </div>
     </section>
   );
@@ -705,9 +715,12 @@ function FechaView({
   const selectedVenue = venues.find((v) => v.id === staged.showBooking?.venueId) ?? venues[0];
   const selectedArtist = artists.find((a) => a.id === staged.showBooking?.artistId) ?? artists[0];
 
-  const preview =
+  const bookCheck =
+    selectedVenue && selectedArtist ? canBookShow(game, selectedVenue, selectedArtist) : null;
+
+  const forecast =
     city && selectedVenue && selectedArtist
-      ? resolveShow({
+      ? estimateShowRange({
           rngSeed: game.rngSeed,
           week: game.week,
           season: game.season,
@@ -741,11 +754,16 @@ function FechaView({
             });
           }}
         >
-          {venues.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name} ({v.neighborhood} · {v.capacity}p){game.ownedVenueIds.includes(v.id) ? ' ★ Propio' : ''}
-            </option>
-          ))}
+          {venues.map((v) => {
+            const owned = game.ownedVenueIds.includes(v.id);
+            const minEsc = SHOW_MIN_ESCALAFON_BY_TIER[v.tier];
+            const lockTag = !owned && game.escalafon < minEsc ? ` · Req. Esc.${minEsc}` : '';
+            return (
+              <option key={v.id} value={v.id}>
+                {v.name} ({v.capacity}p){owned ? ' ★ Propio' : lockTag}
+              </option>
+            );
+          })}
         </select>
       </div>
 
@@ -772,22 +790,36 @@ function FechaView({
         </select>
       </div>
 
-      {preview && (
+      {forecast && (
         <div className="win95-inset p-2 space-y-1">
-          <div className="flex justify-between font-bold">
-            <span>Balance estimado</span>
+          <div className="flex justify-between font-bold text-[11px]">
+            <span>Inversión previa</span>
+            <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
+          </div>
+          <div className="flex justify-between font-bold text-[11px]">
+            <span>Rango estimado</span>
             <span
               className={`font-mono-num ${
-                preview.netProfit >= 0 ? 'text-[#047857]' : 'text-[#b91c1c]'
+                forecast.maxProfit < 0
+                  ? 'text-[#b91c1c]'
+                  : forecast.minProfit >= 0
+                    ? 'text-[#047857]'
+                    : 'text-[#b45309]'
               }`}
             >
-              {formatSignedARS(preview.netProfit)}
+              {formatSignedARS(forecast.minProfit)} a {formatSignedARS(forecast.maxProfit)}
             </span>
           </div>
-          <div className="font-mono-num text-[11px] text-[#424d66]">
-            Público: {preview.attendance}/{preview.capacity} ({Math.round(preview.occupancyRate * 100)}%) · Suerte{' '}
-            {preview.luckFactor.toFixed(2)}x
+          <div className="font-mono-num text-[10px] text-[#424d66]">
+            Público est.: {forecast.minAttendance}–{forecast.maxAttendance}/{forecast.capacity} · Afinidad{' '}
+            {Math.round(forecast.genreAffinity * 100)}%
           </div>
+        </div>
+      )}
+
+      {bookCheck && !bookCheck.ok && (
+        <div className="bg-[#fee2e2] border-2 border-[#991b1b] px-2 py-1.5 text-[11px] font-bold text-[#7f1d1d]">
+          No habilitado: {bookCheck.reason}
         </div>
       )}
 
@@ -803,13 +835,14 @@ function FechaView({
         )}
         <button
           type="button"
+          disabled={!bookCheck?.ok}
           onClick={() => {
-            if (selectedVenue && selectedArtist) {
+            if (selectedVenue && selectedArtist && bookCheck?.ok) {
               onUpdateStaged({
                 showBooking: { venueId: selectedVenue.id, artistId: selectedArtist.id },
               });
+              onDone();
             }
-            onDone();
           }}
           className="win95-btn win95-btn-active flex-1 py-2 text-xs font-bold"
         >
@@ -830,6 +863,8 @@ function BarraView({
   onUpdateStaged: (patch: Partial<StagedDecisions>) => void;
 }) {
   const estConcession = estimateConcessionNetProfit(game.reputacion, game.barConcessions);
+  const maxBars = getMaxBarConcessions(game.escalafon);
+  const atBarCap = game.barConcessions >= maxBars;
   const venues = game.venues.filter((v) => v.cityId === game.activeCityId);
   const lots = game.availableLots.filter((l) => l.cityId === game.activeCityId);
 
@@ -837,22 +872,26 @@ function BarraView({
     <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5 text-xs">
       <div className="win95-inset p-2 flex items-center justify-between gap-2">
         <div>
-          <div className="font-bold">Barras concesionadas: {game.barConcessions}</div>
+          <div className="font-bold">
+            Barras concesionadas: {game.barConcessions}/{maxBars}
+          </div>
           <div className="text-[11px] text-[#424d66] font-mono-num">
             Renta est.: {formatSignedARS(estConcession)}/sem
           </div>
         </div>
         <button
           type="button"
-          disabled={game.whiteCash < CONCESSION_CONFIG.acquisitionCost}
+          disabled={atBarCap || game.whiteCash < CONCESSION_CONFIG.acquisitionCost}
           onClick={() => onUpdateStaged({ buyBarConcession: !staged.buyBarConcession })}
           className={`win95-btn px-2 py-1 text-[10px] font-bold ${
             staged.buyBarConcession ? 'win95-btn-active' : ''
           }`}
         >
-          {staged.buyBarConcession
-            ? 'Sumar ✓'
-            : `+1 Barra (${formatARS(CONCESSION_CONFIG.acquisitionCost)})`}
+          {atBarCap
+            ? 'Tope esc.'
+            : staged.buyBarConcession
+              ? 'Sumar ✓'
+              : `+1 Barra (${formatARS(CONCESSION_CONFIG.acquisitionCost)})`}
         </button>
       </div>
 
@@ -1012,6 +1051,81 @@ function DiarioView({ game }: { game: GameState }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function BotsLabView() {
+  const [seeds, setSeeds] = useState<number>(20);
+  const [running, setRunning] = useState(false);
+  const [results, setResults] = useState<BotProfileSummary[] | null>(null);
+
+  const handleRun = () => {
+    setRunning(true);
+    setTimeout(() => {
+      try {
+        setResults(runAllBotSimulations(seeds, 52));
+      } finally {
+        setRunning(false);
+      }
+    }, 20);
+  };
+
+  return (
+    <div className="space-y-2 max-h-[310px] overflow-y-auto pr-0.5 text-xs">
+      <div className="win95-inset p-2 space-y-1.5">
+        <div className="font-bold">Laboratorio de Economía (motor real)</div>
+        <p className="text-[11px] text-[#424d66] m-0 leading-snug">
+          Simula 5 perfiles de jugador durante 52 semanas (1 año) para detectar exploits, inflación o soft-locks.
+        </p>
+        <div className="flex items-center gap-1.5 pt-1">
+          <select
+            aria-label="Cantidad de semillas por perfil"
+            value={seeds}
+            onChange={(e) => setSeeds(Number(e.target.value))}
+            className="win95-inset px-2 py-1 text-xs font-mono-num font-bold"
+          >
+            <option value={10}>10 semillas</option>
+            <option value={20}>20 semillas</option>
+            <option value={50}>50 semillas</option>
+          </select>
+          <button
+            type="button"
+            disabled={running}
+            onClick={handleRun}
+            className="win95-btn win95-btn-active flex-1 py-1.5 text-xs font-bold"
+          >
+            {running ? 'Simulando...' : 'Correr simulación »'}
+          </button>
+        </div>
+      </div>
+
+      {results && (
+        <div className="space-y-1.5">
+          {results.map((r) => (
+            <div key={r.profile} className="win95-inset p-2 space-y-0.5">
+              <div className="flex justify-between font-bold">
+                <span>{r.label}</span>
+                <span
+                  className={`font-mono-num ${
+                    r.avgNetWorth >= 0 ? 'text-[#047857]' : 'text-[#b91c1c]'
+                  }`}
+                >
+                  {formatARS(r.avgNetWorth)}
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-between gap-x-2 text-[10px] font-mono-num text-[#424d66]">
+                <span>Máx: {formatARS(r.maxNetWorth)}</span>
+                <span>Esc: {r.avgEscalafon.toFixed(1)}</span>
+                <span>Arrest: {r.avgArrests.toFixed(1)}</span>
+                <span className={r.softLocks > 0 ? 'text-[#b91c1c] font-bold' : 'text-[#047857] font-bold'}>
+                  Soft-locks: {r.softLocks}/{r.seeds}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

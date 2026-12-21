@@ -31,7 +31,7 @@ describe('Engine determinism', () => {
   it('produces different luck factors across different seeds', () => {
     const decisions: WeeklyDecisions = {
       workBaseShift: true,
-      showBooking: { venueId: 'cba_club_sanvicente', artistId: 'art_cba_los_de_la_cuadra' },
+      showBooking: { venueId: 'cba_bar_esquina_alberdi', artistId: 'art_cba_los_de_la_cuadra' },
     };
     const r1 = resolveWeek(createInitialGameState(101, 'cordoba'), decisions).lastShowReport;
     const r2 = resolveWeek(createInitialGameState(202, 'cordoba'), decisions).lastShowReport;

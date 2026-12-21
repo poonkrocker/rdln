@@ -1,5 +1,11 @@
-import type { Artist, CityConfig, Season, ShowReport, Venue } from '../types';
-import { ARTIST_STAGE_MODIFIERS, ECONOMY_CONFIG, rollLuckFactor } from './economyConfig';
+import type { Artist, CityConfig, GameState, Season, ShowReport, Venue } from '../types';
+import { getCityById } from './dataLoader';
+import {
+  ARTIST_STAGE_MODIFIERS,
+  ECONOMY_CONFIG,
+  SHOW_MIN_ESCALAFON_BY_TIER,
+  rollLuckFactor,
+} from './economyConfig';
 import { createSeededRng, deriveSeed } from './rng';
 
 export interface ResolveShowInput {
@@ -15,15 +21,116 @@ export interface ResolveShowInput {
   ticketPriceFactor?: number;
 }
 
-/**
- * Separates show resolution into:
- *   1) convocatoria (attendance bounded by venue capacity and genre/season/artist affinity)
- *   2) rentabilidad (ticket + bar revenue - rent - security - artist cachet)
- * Uses a single deterministic uniform luckFactor [0.80, 1.25] seeded by (rngSeed, week, venue.id).
- */
-export function resolveShow(input: ResolveShowInput): ShowReport {
+export interface ShowBookabilityResult {
+  ok: boolean;
+  reason?: string;
+  minEscalafon: number;
+  upfrontCost: number;
+}
+
+export interface ShowRangeEstimate {
+  minAttendance: number;
+  maxAttendance: number;
+  minProfit: number;
+  maxProfit: number;
+  upfrontCost: number;
+  genreAffinity: number;
+  capacity: number;
+}
+
+export function computeShowCosts(
+  city: CityConfig,
+  venue: Venue,
+  artist: Artist,
+  isOwnedByPlayer: boolean,
+): { rentCost: number; securityCost: number; artistCachet: number; upfrontCost: number } {
+  const stageMod = ARTIST_STAGE_MODIFIERS[artist.stage];
+  const rentCost = isOwnedByPlayer
+    ? Math.round(ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.22)
+    : Math.round(
+        ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] *
+          venue.rentIndex *
+          city.economia.costo_alquiler,
+      );
+
+  const securityCost = Math.round(
+    ECONOMY_CONFIG.securityBaseByVenueTier[venue.tier] * city.economia.costo_seguridad,
+  );
+  const artistCachet = Math.round(artist.cachet * stageMod.cachetMult);
+  const upfrontCost = Math.round(rentCost + securityCost + artistCachet * 0.5);
+
+  return { rentCost, securityCost, artistCachet, upfrontCost };
+}
+
+export function canBookShow(
+  state: GameState,
+  venue: Venue,
+  artist: Artist,
+): ShowBookabilityResult {
+  const city = getCityById(venue.cityId);
+  const isOwned = state.ownedVenueIds.includes(venue.id);
+  const minEscalafon = SHOW_MIN_ESCALAFON_BY_TIER[venue.tier];
+  const costs = city
+    ? computeShowCosts(city, venue, artist, isOwned)
+    : { rentCost: 0, securityCost: 0, artistCachet: artist.cachet, upfrontCost: artist.cachet };
+
+  if (artist.stage === 'retirado') {
+    return {
+      ok: false,
+      reason: `${artist.name} ya se retiró de los escenarios.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+    };
+  }
+
+  if (venue.status === 'closed') {
+    return {
+      ok: false,
+      reason: `${venue.name} está clausurado.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+    };
+  }
+
+  if (!isOwned && state.escalafon < minEscalafon) {
+    return {
+      ok: false,
+      reason: `Requiere Escalafón ${minEscalafon} para alquilar un local "${venue.tier}".`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+    };
+  }
+
+  if (!isOwned) {
+    const owner = state.owners.find((o) => o.id === venue.ownerId);
+    if (owner && owner.rivalHostility >= 75) {
+      return {
+        ok: false,
+        reason: `${owner.name} no te alquila el local por alta hostilidad (${owner.rivalHostility}/100).`,
+        minEscalafon,
+        upfrontCost: costs.upfrontCost,
+      };
+    }
+  }
+
+  if (state.whiteCash < costs.upfrontCost) {
+    return {
+      ok: false,
+      reason: `Necesitás $${costs.upfrontCost.toLocaleString('es-AR')} de inversión previa en blanco.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+    };
+  }
+
+  return {
+    ok: true,
+    minEscalafon,
+    upfrontCost: costs.upfrontCost,
+  };
+}
+
+function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): ShowReport {
   const {
-    rngSeed,
     week,
     season,
     city,
@@ -36,8 +143,6 @@ export function resolveShow(input: ResolveShowInput): ShowReport {
   } = input;
 
   const clampedPriceFactor = Math.max(0.75, Math.min(1.4, ticketPriceFactor));
-  const rng = createSeededRng(deriveSeed(rngSeed, week, venue.id));
-  const luckFactor = rollLuckFactor(rng, ECONOMY_CONFIG);
 
   const cityTaste = city.gustos_musicales[artist.primaryGenre] ?? 35;
   const secondaryTaste = artist.secondaryGenre
@@ -55,26 +160,24 @@ export function resolveShow(input: ResolveShowInput): ShowReport {
   const seasonalityMult = city.estacionalidad[season] ?? 1;
   const stageMod = ARTIST_STAGE_MODIFIERS[artist.stage];
   const priceElasticity = Math.max(0.62, Math.min(1.22, 1.18 - (clampedPriceFactor - 0.8) * 0.85));
-  const reputationLift = 0.72 + (playerReputation / 100) * 0.28 + (playerHype / 100) * 0.25;
+  const promoterFactor = 0.65 + (playerReputation / 100) * 0.3 + (playerHype / 100) * 0.25;
   const conditionFactor = 0.65 + (venue.condition / 100) * 0.35;
   const freqFactor = 0.82 + city.economia.frecuencia_baile_semanal * 0.16;
 
-  // Step 1: Convocatoria (attendance)
-  const rawDemandRatio =
-    (artist.drawPower / 100) *
+  // Step 1: Artist-driven convocatoria (no longer scales magically with venue capacity!)
+  const artistBaseAudience = Math.round(25 + Math.pow(artist.drawPower / 25, 2.75) * 35);
+  const rawDemand =
+    artistBaseAudience *
     stageMod.drawMult *
     genreAffinity *
     seasonalityMult *
-    reputationLift *
+    promoterFactor *
     conditionFactor *
     priceElasticity *
     freqFactor *
     luckFactor;
 
-  const attendance = Math.max(
-    0,
-    Math.min(venue.capacity, Math.round(venue.capacity * Math.min(1.08, rawDemandRatio))),
-  );
+  const attendance = Math.max(0, Math.min(venue.capacity, Math.round(rawDemand)));
   const occupancyRate = venue.capacity > 0 ? attendance / venue.capacity : 0;
 
   // Step 2: Rentabilidad (P&L)
@@ -84,7 +187,7 @@ export function resolveShow(input: ResolveShowInput): ShowReport {
     city.economia.precio_entrada_sugerido *
     clampedPriceFactor;
 
-  const ticketShare = isOwnedByPlayer ? 0.85 : 0.62;
+  const ticketShare = isOwnedByPlayer ? 0.8 : 0.55;
   const ticketRevenue = Math.round(attendance * ticketPrice * ticketShare);
 
   const barGross =
@@ -92,21 +195,15 @@ export function resolveShow(input: ResolveShowInput): ShowReport {
     ECONOMY_CONFIG.barSpendPerAttendeeBase *
     city.economia.margen_barra *
     (0.85 + occupancyRate * 0.25);
-  const playerBarShare = isOwnedByPlayer ? 1.0 : 0.25;
+  const playerBarShare = isOwnedByPlayer ? 1.0 : 0.15;
   const barRevenue = Math.round(barGross * ECONOMY_CONFIG.barMarginRatio * playerBarShare);
 
-  const rentCost = isOwnedByPlayer
-    ? Math.round(ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.22)
-    : Math.round(
-        ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] *
-          venue.rentIndex *
-          city.economia.costo_alquiler,
-      );
-
-  const securityCost = Math.round(
-    ECONOMY_CONFIG.securityBaseByVenueTier[venue.tier] * city.economia.costo_seguridad,
+  const { rentCost, securityCost, artistCachet, upfrontCost } = computeShowCosts(
+    city,
+    venue,
+    artist,
+    isOwnedByPlayer,
   );
-  const artistCachet = Math.round(artist.cachet * stageMod.cachetMult);
 
   const netProfit = ticketRevenue + barRevenue - rentCost - securityCost - artistCachet;
 
@@ -134,7 +231,39 @@ export function resolveShow(input: ResolveShowInput): ShowReport {
     rentCost,
     securityCost,
     artistCachet,
+    upfrontCost,
     netProfit,
     venueHeatDelta,
+  };
+}
+
+/**
+ * Separates show resolution into:
+ *   1) convocatoria (artist-driven audience bounded by venue capacity)
+ *   2) rentabilidad (ticket + bar share - rent - security - artist cachet)
+ * Uses a single deterministic uniform luckFactor [0.80, 1.25] seeded by (rngSeed, week, venue.id).
+ */
+export function resolveShow(input: ResolveShowInput): ShowReport {
+  const rng = createSeededRng(deriveSeed(input.rngSeed, input.week, input.venue.id));
+  const luckFactor = rollLuckFactor(rng, ECONOMY_CONFIG);
+  return evaluateShowWithLuck(input, luckFactor);
+}
+
+/**
+ * Non-spoiler range forecast using [minLuck, maxLuck] so the UI does NOT reveal
+ * the hidden weekly RNG roll before the player commits.
+ */
+export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
+  const [minLuck, maxLuck] = ECONOMY_CONFIG.luckRange;
+  const low = evaluateShowWithLuck(input, minLuck);
+  const high = evaluateShowWithLuck(input, maxLuck);
+  return {
+    minAttendance: low.attendance,
+    maxAttendance: high.attendance,
+    minProfit: low.netProfit,
+    maxProfit: high.netProfit,
+    upfrontCost: low.upfrontCost,
+    genreAffinity: low.genreAffinity,
+    capacity: low.capacity,
   };
 }

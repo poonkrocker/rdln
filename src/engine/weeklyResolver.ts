@@ -12,13 +12,14 @@ import {
   LEGAL_AND_ARREST_CONFIG,
   STUDY_CATALOG,
   estimateConcessionNetProfit,
+  getMaxBarConcessions,
   getSeasonForWeek,
   rollLuckFactor,
 } from './economyConfig';
 import { evaluateEscalafonPromotion } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
 import { createSeededRng, deriveSeed, rollRange } from './rng';
-import { resolveShow } from './showResolver';
+import { canBookShow, resolveShow } from './showResolver';
 import { runWorldEngineTick } from './worldEngine';
 
 const MAX_TRANSACTION_LOG = 180;
@@ -388,10 +389,11 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
   }
 
-  // Buy bar concession
+  // Buy bar concession (capped by escalafon)
   if (
     decisions.buyBarConcession &&
-    state.whiteCash >= CONCESSION_CONFIG.acquisitionCost
+    state.whiteCash >= CONCESSION_CONFIG.acquisitionCost &&
+    state.barConcessions < getMaxBarConcessions(state.escalafon)
   ) {
     state.whiteCash -= CONCESSION_CONFIG.acquisitionCost;
     state.barConcessions += 1;
@@ -591,19 +593,29 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const venue = state.venues.find((v) => v.id === decisions.showBooking?.venueId);
     const artist = state.artists.find((a) => a.id === decisions.showBooking?.artistId);
     const city = venue ? getCityById(venue.cityId) : undefined;
-    if (venue && artist && city && artist.stage !== 'retirado') {
-      const report = resolveShow({
-        rngSeed: state.rngSeed,
-        week: currentWeek,
-        season: state.season,
-        city,
-        venue,
-        artist,
-        playerHype: state.hype,
-        playerReputation: state.reputacion,
-        isOwnedByPlayer: state.ownedVenueIds.includes(venue.id),
-        ticketPriceFactor: decisions.showBooking.ticketPriceFactor,
-      });
+    if (venue && artist && city) {
+      const check = canBookShow(state, venue, artist);
+      if (!check.ok) {
+        headlines.push({
+          id: `hl_show_blocked_${currentWeek}`,
+          week: currentWeek,
+          cityId: city.id,
+          severity: 'alerta',
+          text: `No se pudo cerrar la fecha en ${venue.name}: ${check.reason ?? 'requisitos no cumplidos'}`,
+        });
+      } else {
+        const report = resolveShow({
+          rngSeed: state.rngSeed,
+          week: currentWeek,
+          season: state.season,
+          city,
+          venue,
+          artist,
+          playerHype: state.hype,
+          playerReputation: state.reputacion,
+          isOwnedByPlayer: state.ownedVenueIds.includes(venue.id),
+          ticketPriceFactor: decisions.showBooking.ticketPriceFactor,
+        });
 
       state.energy = clamp(state.energy - 20, 0, state.maxEnergy);
       state.whiteCash += report.ticketRevenue + report.barRevenue;
@@ -648,13 +660,14 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         cause: `Alquiler + seguridad + cachet de ${artist.name}`,
       });
 
-      headlines.push({
-        id: `hl_show_${currentWeek}`,
-        week: currentWeek,
-        cityId: city.id,
-        severity: report.netProfit >= 0 ? 'oportunidad' : 'alerta',
-        text: `Fecha en ${venue.name}: ${report.attendance}/${report.capacity} personas, balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
-      });
+        headlines.push({
+          id: `hl_show_${currentWeek}`,
+          week: currentWeek,
+          cityId: city.id,
+          severity: report.netProfit >= 0 ? 'oportunidad' : 'alerta',
+          text: `Fecha en ${venue.name}: ${report.attendance}/${report.capacity} personas, balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
+        });
+      }
     }
   }
 
