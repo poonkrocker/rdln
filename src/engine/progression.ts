@@ -38,10 +38,11 @@ export function checkEscalafonCriteria(
   const assetsOk =
     netWorth >= t.netWorth || (t.ownedVenues > 0 && state.ownedVenueIds.length >= t.ownedVenues);
   const fameOk = state.reputacion >= t.reputacion && state.hype >= t.hype;
+  const signedBonus = state.signedArtistIds.length * 2;
   const networkScore =
     targetEscalafon >= 5
-      ? state.barConcessions + state.ownedVenueIds.length * 2
-      : state.barConcessions + state.ownedVenueIds.length + state.studiesCompleted.length;
+      ? state.barConcessions + state.ownedVenueIds.length * 2 + signedBonus
+      : state.barConcessions + state.ownedVenueIds.length + state.studiesCompleted.length + signedBonus;
   const networkOk = state.calle >= t.calle && networkScore >= t.rosterOrConcessions;
 
   const metCount = [assetsOk, fameOk, networkOk].filter(Boolean).length;

@@ -59,11 +59,11 @@ Resultados actuales sobre el motor real (50 semillas × 52 semanas):
 
 | Perfil | Patrimonio prom. | Máximo | Escalafón prom. | Arrestos prom. | Soft-locks |
 |---|---:|---:|---:|---:|---:|
-| `conservador` | $11.490.141 | $12.381.929 | 3.00 | 0.00 | 0/50 |
-| `agresivo_calle` | -$319.565 | $854.763 | 1.00 | 6.06 | 0/50 |
-| `magnate_deuda` | $10.816.575 | $13.917.211 | 7.00 | 0.00 | 0/50 |
-| `exploit_shows` | $7.169.719 | $9.877.297 | 2.96 | 0.00 | 0/50 |
-| `caida_y_recuperacion` | $2.859.348 | $3.088.135 | 1.00 | 2.64 | 0/50 |
+| `conservador` | $6.433.548 | $11.063.097 | 3.08 | 0.00 | 0/50 |
+| `agresivo_calle` | $2.690.822 | $4.223.803 | 1.00 | 3.44 | 0/50 |
+| `magnate_deuda` | $27.661.080 | $33.864.649 | 7.82 | 0.00 | 0/50 |
+| `exploit_shows` | $5.567.407 | $6.190.305 | 1.00 | 0.00 | 0/50 |
+| `caida_y_recuperacion` | $3.925.166 | $4.210.119 | 2.00 | 2.58 | 0/50 |
 
 ### Cómo correr las pruebas con bots
 1. **En la web online:** abrí `https://pizzalog.net/elrey/app/`, tocá el ícono de matraz (Laboratorio) arriba a la derecha de la escena, elegí 10/20/50 semillas y tocá **Correr simulación »**.

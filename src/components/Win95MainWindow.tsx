@@ -1,24 +1,29 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckSquare, Square, X } from 'lucide-react';
+import { ArrowLeft, CheckSquare, Plus, Square, Trash2, X } from 'lucide-react';
 import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
   SHOW_MIN_ESCALAFON_BY_TIER,
+  SPONSOR_CATALOG,
   STUDY_CATALOG,
   canBookShow,
+  canEnrollStudy,
+  computeLaunderNet,
   checkEscalafonCriteria,
   estimateConcessionNetProfit,
   estimateShowRange,
+  getArtistSigningCost,
   getCities,
   getCityById,
   getExtraGigs,
   getMaxBarConcessions,
+  getMaxWeeklyShows,
   runAllBotSimulations,
   type BotProfileSummary,
 } from '../engine';
 import type { StagedDecisions } from '../store/useGameStore';
-import type { GameState } from '../types';
+import type { GameState, StudyTrack } from '../types';
 import {
   archetypeLabel,
   formatARS,
@@ -27,6 +32,7 @@ import {
   permitLabel,
   venueStatusLabel,
 } from '../utils/format';
+import { CordobaMapView } from './CordobaMapView';
 import { LedgerTable } from './LedgerTable';
 import {
   BarraIcon,
@@ -45,6 +51,7 @@ export type WindowView =
   | 'contactos'
   | 'fecha'
   | 'barra'
+  | 'mapa'
   | 'diario'
   | 'libro'
   | 'bots';
@@ -61,10 +68,11 @@ interface Win95MainWindowProps {
 const VIEW_TITLES: Record<WindowView, string> = {
   home: 'Lunes a Jueves',
   laburar: 'Laburar y Rebusques',
-  capacitarse: 'Capacitarse',
-  contactos: 'Contactos y Plazas',
-  fecha: 'Organizar fecha',
-  barra: 'Barra y Locales',
+  capacitarse: 'Capacitación y Carreras',
+  contactos: 'Contactos, Auspicios y Roster',
+  fecha: 'Organizar fecha(s)',
+  barra: 'Barra, Locales y Efectivo',
+  mapa: 'Mapa de Plaza',
   diario: 'La Noche Hoy',
   libro: 'Libro Contable',
   bots: 'Lab de Bots (Economía)',
@@ -80,29 +88,32 @@ export function Win95MainWindow({
 }: Win95MainWindowProps) {
   const gigs = getExtraGigs();
   const activeCity = getCityById(game.activeCityId);
+  const maxShows = getMaxWeeklyShows(game.escalafon, game.studiesCompleted);
+  const bookings = staged.showBookings ?? [];
 
   const selectedGig = staged.extraGigId
     ? gigs.find((g) => g.id === staged.extraGigId)
     : undefined;
 
-  // Live goals for the yellow post-it note
   const estimatedIncome =
     (staged.workBaseShift ? ECONOMY_CONFIG.wageByEscalafon[game.escalafon] ?? 145_000 : 0) +
     (selectedGig ? selectedGig.payout.min : 0) +
-    estimateConcessionNetProfit(game.reputacion, game.barConcessions);
+    estimateConcessionNetProfit(game.reputacion, game.barConcessions, game.studiesCompleted);
   const goalCoverExpenses = estimatedIncome >= ECONOMY_CONFIG.baseWeeklyLivingCost;
   const goalAdvance = Boolean(
-    staged.showBooking ||
+    bookings.length > 0 ||
       staged.extraGigId ||
       staged.enrollStudyId ||
       game.activeStudyId ||
       staged.buyBarConcession ||
       staged.purchaseVenueId ||
-      staged.purchaseLotId,
+      staged.purchaseLotId ||
+      staged.signArtistId ||
+      staged.unlockSponsorId ||
+      staged.inviteOwnerId,
   );
   const goalSaveEnergy = energyAvailable >= 2 || staged.restThisWeek;
 
-  // Queued action chips so the player always sees what happens when pressing Cerrar semana
   const queuedChips: Array<{ label: string; onClear: () => void }> = [];
   if (staged.workBaseShift) {
     queuedChips.push({
@@ -117,23 +128,40 @@ export function Win95MainWindow({
     });
   }
   if (selectedGig) {
-    const cleanTitle = selectedGig.title.split(/\s+(?:y|de|en|del|con)\s+/i)[0] ?? selectedGig.title;
+    const cleanTitle = selectedGig.title.split(/\s+(?:y|de|en|del|con|o)\s+/i)[0] ?? selectedGig.title;
     queuedChips.push({
       label: cleanTitle,
       onClear: () => onUpdateStaged({ extraGigId: null }),
     });
   }
-  if (staged.showBooking) {
-    const v = game.venues.find((x) => x.id === staged.showBooking?.venueId);
+  if (bookings.length > 0) {
     queuedChips.push({
-      label: `Fecha: ${v?.neighborhood ?? 'local'}`,
-      onClear: () => onUpdateStaged({ showBooking: null }),
+      label: `${bookings.length} fecha(s)`,
+      onClear: () => onUpdateStaged({ showBookings: [], showBooking: null }),
     });
   }
   if (staged.enrollStudyId) {
     queuedChips.push({
-      label: 'Inscripción curso',
+      label: 'Nuevo estudio',
       onClear: () => onUpdateStaged({ enrollStudyId: null }),
+    });
+  }
+  if (staged.inviteOwnerId) {
+    queuedChips.push({
+      label: 'Previa contacto',
+      onClear: () => onUpdateStaged({ inviteOwnerId: null }),
+    });
+  }
+  if (staged.signArtistId) {
+    queuedChips.push({
+      label: 'Firmar artista',
+      onClear: () => onUpdateStaged({ signArtistId: null }),
+    });
+  }
+  if (staged.unlockSponsorId) {
+    queuedChips.push({
+      label: 'Nuevo auspicio',
+      onClear: () => onUpdateStaged({ unlockSponsorId: null }),
     });
   }
   if (staged.buyBarConcession) {
@@ -158,7 +186,6 @@ export function Win95MainWindow({
 
   return (
     <section className="win95-window mx-2 -mt-5 relative z-10 flex flex-col">
-      {/* Classic Royal Blue Win95 Titlebar */}
       <div className="win95-titlebar">
         <div className="flex items-center gap-1.5 min-w-0">
           {view !== 'home' && (
@@ -175,7 +202,9 @@ export function Win95MainWindow({
           <h1 className="font-pixel text-[15px] leading-none font-bold m-0 truncate">
             {view === 'home'
               ? `Semana ${game.week} – ${VIEW_TITLES.home}`
-              : VIEW_TITLES[view]}
+              : view === 'mapa'
+                ? `${activeCity?.nombre ?? 'Mapa'}`
+                : VIEW_TITLES[view]}
           </h1>
         </div>
         <div className="flex items-center gap-[3px] shrink-0" aria-hidden="true">
@@ -185,12 +214,10 @@ export function Win95MainWindow({
         </div>
       </div>
 
-      {/* Body */}
       <div className="p-2.5 flex-1">
         {view === 'home' && (
           <div className="space-y-2.5">
             <div className="grid grid-cols-12 gap-2 items-start">
-              {/* Left 2x3 Action Grid */}
               <div className="col-span-8 grid grid-cols-2 gap-1.5">
                 <ActionTile
                   icon={<LaburarIcon className="w-9 h-9 shrink-0" />}
@@ -208,8 +235,11 @@ export function Win95MainWindow({
                   icon={<ContactosIcon className="w-10 h-9 shrink-0" />}
                   label="Hacer contactos"
                   active={Boolean(
-                    staged.mendRelationOwnerId ||
+                    staged.inviteOwnerId ||
+                      staged.mendRelationOwnerId ||
                       staged.sabotageOwnerId ||
+                      staged.unlockSponsorId ||
+                      staged.signArtistId ||
                       staged.travelToCityId ||
                       staged.toggleLawyer ||
                       staged.toggleAccountant,
@@ -223,14 +253,14 @@ export function Win95MainWindow({
                   onClick={() =>
                     onUpdateStaged({
                       restThisWeek: !staged.restThisWeek,
-                      ...( !staged.restThisWeek ? { extraGigId: null } : {} ),
+                      ...(!staged.restThisWeek ? { extraGigId: null } : {}),
                     })
                   }
                 />
                 <ActionTile
                   icon={<FechaIcon className="w-9 h-9 shrink-0" />}
-                  label="Organizar fecha"
-                  active={Boolean(staged.showBooking)}
+                  label={maxShows > 1 ? `Fechas (${bookings.length}/${maxShows})` : 'Organizar fecha'}
+                  active={bookings.length > 0}
                   onClick={() => onChangeView('fecha')}
                 />
                 <ActionTile
@@ -249,7 +279,6 @@ export function Win95MainWindow({
                 />
               </div>
 
-              {/* Right Column: Energy box + Yellow sticky note */}
               <div className="col-span-4 flex flex-col gap-2.5">
                 <div className="win95-dark-box px-2 py-2 text-center">
                   <div className="font-pixel text-[11px] leading-tight text-[#d9e4ff]">
@@ -277,7 +306,6 @@ export function Win95MainWindow({
               </div>
             </div>
 
-            {/* Queued summary bar */}
             <div className="win95-inset px-2 py-1.5 flex flex-wrap items-center gap-1 text-[11px]">
               <span className="font-bold text-[#424d66] mr-0.5">Plan:</span>
               {queuedChips.length === 0 ? (
@@ -324,6 +352,30 @@ export function Win95MainWindow({
 
         {view === 'barra' && (
           <BarraView game={game} staged={staged} onUpdateStaged={onUpdateStaged} />
+        )}
+
+        {view === 'mapa' && (
+          <CordobaMapView
+            game={game}
+            onSelectVenueForShow={(venueId) => {
+              const firstArtist = game.artists.find((a) => a.stage !== 'retirado');
+              if (firstArtist) {
+                const prev = staged.showBookings ?? [];
+                const next = prev.length > 0 ? [...prev] : [];
+                if (next.length < maxShows) {
+                  next.push({ venueId, artistId: firstArtist.id });
+                } else {
+                  next[0] = { venueId, artistId: firstArtist.id };
+                }
+                onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
+              }
+              onChangeView('fecha');
+            }}
+            onSelectVenueToBuy={(venueId) => {
+              onUpdateStaged({ purchaseVenueId: venueId, purchaseLotId: null });
+              onChangeView('barra');
+            }}
+          />
         )}
 
         {view === 'diario' && <DiarioView game={game} />}
@@ -419,7 +471,7 @@ function LaburarView({
   }
 
   return (
-    <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5 text-xs">
+    <div className="space-y-2 max-h-[320px] overflow-y-auto pr-0.5 text-xs">
       <button
         type="button"
         onClick={() => onUpdateStaged({ workBaseShift: !staged.workBaseShift })}
@@ -442,7 +494,7 @@ function LaburarView({
       </button>
 
       <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">
-        Rebusques / Extra gigs (elegí hasta 1)
+        Rebusques / Misiones ({gigs.length} — escalan con tu escalafón)
       </div>
 
       {gigs.map((gig) => {
@@ -455,13 +507,17 @@ function LaburarView({
             ? 'text-[#047857]'
             : gig.isTrapGig
               ? 'text-[#b91c1c]'
-              : 'text-[#b45309]';
+              : gig.category === 'narcotics_ladder'
+                ? 'text-[#7e22ce]'
+                : 'text-[#b45309]';
         const tagText =
           gig.category === 'legal_hustle'
             ? 'Legal'
             : gig.isTrapGig
               ? 'Trampa'
-              : `Riesgo ${Math.round(gig.bustRisk.chance * 100)}%`;
+              : gig.category === 'narcotics_ladder'
+                ? `Calle T${gig.streetTierRequired + 1} · ${Math.round(gig.bustRisk.chance * 100)}%`
+                : `Gris ${Math.round(gig.bustRisk.chance * 100)}%`;
 
         return (
           <button
@@ -471,7 +527,7 @@ function LaburarView({
             onClick={() =>
               onUpdateStaged({
                 extraGigId: selected ? null : gig.id,
-                ...( !selected ? { restThisWeek: false } : {} ),
+                ...(!selected ? { restThisWeek: false } : {}),
               })
             }
             className={`win95-btn w-full p-2 text-left flex justify-between items-start gap-2 ${
@@ -496,7 +552,9 @@ function LaburarView({
               </div>
               <div className="text-[10px] text-[#424d66]">
                 {energyPts} ⚡
-                {gig.deltas.playerHeat ? ` · ${gig.deltas.playerHeat > 0 ? '+' : ''}${gig.deltas.playerHeat} cob.` : ''}
+                {gig.deltas.playerHeat
+                  ? ` · ${gig.deltas.playerHeat > 0 ? '+' : ''}${gig.deltas.playerHeat} cob.`
+                  : ''}
               </div>
             </div>
           </button>
@@ -515,11 +573,13 @@ function CapacitarseView({
   staged: StagedDecisions;
   onUpdateStaged: (patch: Partial<StagedDecisions>) => void;
 }) {
+  const [track, setTrack] = useState<StudyTrack>('oficio');
   const nextCriteria =
     game.escalafon < 10 ? checkEscalafonCriteria(game, game.escalafon + 1) : null;
+  const filtered = STUDY_CATALOG.filter((c) => c.track === track);
 
   return (
-    <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5 text-xs">
+    <div className="space-y-2 max-h-[320px] overflow-y-auto pr-0.5 text-xs">
       {nextCriteria && (
         <div className="win95-inset p-2">
           <div className="font-bold mb-1">
@@ -539,38 +599,67 @@ function CapacitarseView({
         </div>
       )}
 
-      {STUDY_CATALOG.map((course) => {
+      {/* 3 Track Filter Buttons */}
+      <div className="grid grid-cols-3 gap-1">
+        {(
+          [
+            { id: 'oficio', label: 'Oficios (4)' },
+            { id: 'instrumento', label: 'Música (5)' },
+            { id: 'carrera', label: 'Carreras (3)' },
+          ] as Array<{ id: StudyTrack; label: string }>
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTrack(t.id)}
+            className={`win95-btn py-1.5 text-[10px] font-bold ${
+              track === t.id ? 'win95-btn-active' : ''
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {filtered.map((course) => {
         const done = game.studiesCompleted.includes(course.id);
         const active = game.activeStudyId === course.id;
         const queued = staged.enrollStudyId === course.id;
+        const check = canEnrollStudy(course, game);
 
         return (
-          <div key={course.id} className="win95-inset p-2 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="font-bold">{course.title}</div>
-              <div className="text-[10px] text-[#424d66]">
-                {course.weeks} sem. · {formatARS(course.cost)} · {course.description}
+          <div key={course.id} className="win95-inset p-2 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold">{course.title}</div>
+                <div className="text-[10px] text-[#424d66] font-mono-num">
+                  {course.weeks} sem. · {formatARS(course.cost)} · {Math.round(course.weeklyEnergyCost / 10)} ⚡/sem
+                </div>
               </div>
+              {done ? (
+                <span className="px-2 py-0.5 bg-[#047857] text-white font-bold text-[10px] shrink-0">
+                  Listo
+                </span>
+              ) : active ? (
+                <span className="px-2 py-0.5 bg-[#b45309] text-white font-bold text-[10px] shrink-0">
+                  {game.activeStudyWeeksLeft} sem.
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!check.ok}
+                  onClick={() => onUpdateStaged({ enrollStudyId: queued ? null : course.id })}
+                  className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                    queued ? 'win95-btn-active' : ''
+                  }`}
+                >
+                  {queued ? 'Anotado ✓' : 'Cursar'}
+                </button>
+              )}
             </div>
-            {done ? (
-              <span className="px-2 py-0.5 bg-[#047857] text-white font-bold text-[10px] shrink-0">
-                Listo
-              </span>
-            ) : active ? (
-              <span className="px-2 py-0.5 bg-[#b45309] text-white font-bold text-[10px] shrink-0">
-                {game.activeStudyWeeksLeft} sem.
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={Boolean(game.activeStudyId) || game.whiteCash < course.cost}
-                onClick={() => onUpdateStaged({ enrollStudyId: queued ? null : course.id })}
-                className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
-                  queued ? 'win95-btn-active' : ''
-                }`}
-              >
-                {queued ? 'Anotado ✓' : 'Cursar'}
-              </button>
+            <div className="text-[10px] text-[#15803d] font-bold">★ {course.perkSummary}</div>
+            {!done && !active && !check.ok && check.reason && (
+              <div className="text-[10px] text-[#991b1b] font-semibold">{check.reason}</div>
             )}
           </div>
         );
@@ -590,9 +679,171 @@ function ContactosView({
 }) {
   const owners = game.owners.filter((o) => o.cityId === game.activeCityId);
   const cities = getCities();
+  const sponsors = SPONSOR_CATALOG.filter(
+    (s) => s.cityId === 'all' || s.cityId === game.activeCityId,
+  );
+  const freeAgents = game.artists.filter((a) => a.rosterOwnerId === null && a.stage !== 'retirado');
+  const myRoster = game.artists.filter((a) => game.signedArtistIds.includes(a.id));
 
   return (
-    <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-0.5 text-xs">
+    <div className="space-y-2.5 max-h-[330px] overflow-y-auto pr-0.5 text-xs">
+      {/* Explanation banner */}
+      <div className="win95-inset p-2 bg-[#fff8dc] text-[10px] leading-snug text-[#263047]">
+        <strong>¿Para qué sirven?</strong> Con <strong>40+ Confianza</strong> un dueño te baja <strong>-15% el alquiler</strong>. Con <strong>65+</strong> te habilita locales <strong>1 escalafón antes</strong>.
+      </div>
+
+      {/* NPC Owners */}
+      <div className="text-[11px] font-bold uppercase text-[#424d66]">Dueños de la plaza</div>
+      {owners.map((o) => (
+        <div key={o.id} className="win95-inset p-2 space-y-1.5">
+          <div className="flex justify-between items-baseline">
+            <span className="font-bold">
+              {o.name}
+              {o.playerTrust >= 65 && (
+                <span className="ml-1 px-1 bg-[#86efac] border border-[#14532d] text-[9px]">-1 Esc.</span>
+              )}
+              {o.playerTrust >= 40 && o.playerTrust < 65 && (
+                <span className="ml-1 px-1 bg-[#fde68a] border border-[#78350f] text-[9px]">-15% alq.</span>
+              )}
+            </span>
+            <span className="text-[10px] text-[#424d66]">{archetypeLabel(o.archetype)}</span>
+          </div>
+          <div className="flex justify-between text-[10px] font-mono-num">
+            <span>Confianza: <strong>{o.playerTrust}</strong></span>
+            <span>Hostilidad: <strong>{o.rivalHostility}</strong></span>
+            <span>Legal: <strong>{o.legalTrouble}</strong></span>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              disabled={game.whiteCash < ECONOMY_CONFIG.contactInviteCost}
+              onClick={() =>
+                onUpdateStaged({
+                  inviteOwnerId: staged.inviteOwnerId === o.id ? null : o.id,
+                  mendRelationOwnerId: null,
+                  sabotageOwnerId: null,
+                })
+              }
+              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                staged.inviteOwnerId === o.id ? 'win95-btn-active' : ''
+              }`}
+              title="Sumar +12 Confianza, -10 Hostilidad y +3 Calle"
+            >
+              Previa $45k · 2⚡
+            </button>
+            <button
+              type="button"
+              disabled={game.whiteCash < ECONOMY_CONFIG.mendRelationCost}
+              onClick={() =>
+                onUpdateStaged({
+                  mendRelationOwnerId: staged.mendRelationOwnerId === o.id ? null : o.id,
+                  inviteOwnerId: null,
+                  sabotageOwnerId: null,
+                })
+              }
+              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                staged.mendRelationOwnerId === o.id ? 'win95-btn-active' : ''
+              }`}
+            >
+              Tregua $140k
+            </button>
+            <button
+              type="button"
+              disabled={game.whiteCash < ECONOMY_CONFIG.sabotageCost}
+              onClick={() =>
+                onUpdateStaged({
+                  sabotageOwnerId: staged.sabotageOwnerId === o.id ? null : o.id,
+                  inviteOwnerId: null,
+                  mendRelationOwnerId: null,
+                })
+              }
+              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                staged.sabotageOwnerId === o.id ? 'win95-btn-danger' : ''
+              }`}
+            >
+              Apretar $95k
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {/* Sponsors */}
+      <div className="text-[11px] font-bold uppercase text-[#424d66]">Auspiciantes barriales</div>
+      {sponsors.map((sp) => {
+        const unlocked = game.unlockedSponsorIds.includes(sp.id);
+        const queued = staged.unlockSponsorId === sp.id;
+        const canUnlock =
+          game.whiteCash >= sp.unlockCost &&
+          game.calle >= sp.minCalle &&
+          game.reputacion >= sp.minReputacion &&
+          game.escalafon >= (sp.minEscalafon ?? 1);
+        return (
+          <div key={sp.id} className="win95-inset p-2 flex justify-between items-center gap-2">
+            <div className="min-w-0">
+              <div className="font-bold truncate">{sp.name}</div>
+              <div className="text-[10px] text-[#424d66]">
+                +{formatARS(sp.bonusCash)} y +{sp.hypeBonusPct}% Hype en tus fechas
+              </div>
+            </div>
+            {unlocked ? (
+              <span className="px-1.5 py-0.5 bg-[#047857] text-white font-bold text-[10px] shrink-0">
+                Activo
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={!canUnlock}
+                onClick={() => onUpdateStaged({ unlockSponsorId: queued ? null : sp.id })}
+                className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                  queued ? 'win95-btn-active' : ''
+                }`}
+              >
+                {queued ? 'Elegido ✓' : formatARS(sp.unlockCost)}
+              </button>
+            )}
+          </div>
+        );
+      })}
+
+      {/* Artist Roster */}
+      <div className="text-[11px] font-bold uppercase text-[#424d66]">
+        Tu Roster ({myRoster.length} firmado{myRoster.length === 1 ? '' : 's'})
+      </div>
+      {myRoster.length > 0 && (
+        <div className="win95-inset p-2 space-y-1 bg-[#dcfce7]">
+          {myRoster.map((a) => (
+            <div key={a.id} className="flex justify-between text-[10px] font-bold">
+              <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
+              <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {freeAgents.slice(0, 4).map((a) => {
+        const signCost = getArtistSigningCost(a, game.studiesCompleted);
+        const queued = staged.signArtistId === a.id;
+        return (
+          <div key={a.id} className="win95-inset p-2 flex justify-between items-center gap-2">
+            <div className="min-w-0">
+              <div className="font-bold truncate">{a.name}</div>
+              <div className="text-[10px] text-[#424d66]">
+                {genreLabel(a.primaryGenre)} · -40% caché + regalías
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={game.whiteCash < signCost}
+              onClick={() => onUpdateStaged({ signArtistId: queued ? null : a.id })}
+              className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                queued ? 'win95-btn-active' : ''
+              }`}
+            >
+              {queued ? 'Firma ✓' : `Firmar ${formatARS(signCost)}`}
+            </button>
+          </div>
+        );
+      })}
+
       {/* Staff */}
       <div className="win95-inset p-2 space-y-1.5">
         <div className="font-bold text-[11px] uppercase text-[#424d66]">Tu equipo fijo</div>
@@ -616,59 +867,11 @@ function ContactosView({
               checked={staged.toggleAccountant ? !game.hasAccountant : game.hasAccountant}
               onChange={() => onUpdateStaged({ toggleAccountant: !staged.toggleAccountant })}
             />
-            Contador (blanquea mejor)
+            Contador (comisión baja a 6%)
           </span>
           <span className="font-mono-num text-[11px]">{formatARS(ECONOMY_CONFIG.accountantWeeklyRetainer)}/s</span>
         </label>
       </div>
-
-      {/* NPC Owners */}
-      <div className="text-[11px] font-bold uppercase text-[#424d66]">Dueños de la plaza</div>
-      {owners.map((o) => (
-        <div key={o.id} className="win95-inset p-2 space-y-1.5">
-          <div className="flex justify-between items-baseline">
-            <span className="font-bold">{o.name}</span>
-            <span className="text-[10px] text-[#424d66]">{archetypeLabel(o.archetype)}</span>
-          </div>
-          <div className="flex justify-between text-[10px] font-mono-num">
-            <span>Hostilidad: <strong>{o.rivalHostility}</strong></span>
-            <span>Confianza: <strong>{o.playerTrust}</strong></span>
-            <span>Legal: <strong>{o.legalTrouble}</strong></span>
-          </div>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              disabled={game.whiteCash < ECONOMY_CONFIG.mendRelationCost}
-              onClick={() =>
-                onUpdateStaged({
-                  mendRelationOwnerId: staged.mendRelationOwnerId === o.id ? null : o.id,
-                  sabotageOwnerId: null,
-                })
-              }
-              className={`win95-btn flex-1 py-1 text-[10px] font-bold ${
-                staged.mendRelationOwnerId === o.id ? 'win95-btn-active' : ''
-              }`}
-            >
-              Pactar ($140k)
-            </button>
-            <button
-              type="button"
-              disabled={game.whiteCash < ECONOMY_CONFIG.sabotageCost}
-              onClick={() =>
-                onUpdateStaged({
-                  sabotageOwnerId: staged.sabotageOwnerId === o.id ? null : o.id,
-                  mendRelationOwnerId: null,
-                })
-              }
-              className={`win95-btn flex-1 py-1 text-[10px] font-bold ${
-                staged.sabotageOwnerId === o.id ? 'win95-btn-danger' : ''
-              }`}
-            >
-              Apretar ($120k)
-            </button>
-          </div>
-        </div>
-      ))}
 
       {/* Travel */}
       <div className="text-[11px] font-bold uppercase text-[#424d66]">Viajar a otra plaza</div>
@@ -711,9 +914,22 @@ function FechaView({
   const city = getCityById(game.activeCityId);
   const venues = game.venues.filter((v) => v.cityId === game.activeCityId && v.status !== 'closed');
   const artists = game.artists.filter((a) => a.stage !== 'retirado');
+  const maxShows = getMaxWeeklyShows(game.escalafon, game.studiesCompleted);
+  const bookings = staged.showBookings ?? [];
+  const unlockedSponsors = SPONSOR_CATALOG.filter((s) => game.unlockedSponsorIds.includes(s.id));
 
-  const selectedVenue = venues.find((v) => v.id === staged.showBooking?.venueId) ?? venues[0];
-  const selectedArtist = artists.find((a) => a.id === staged.showBooking?.artistId) ?? artists[0];
+  const [draftVenueId, setDraftVenueId] = useState<string>(venues[0]?.id ?? '');
+  const [draftArtistId, setDraftArtistId] = useState<string>(artists[0]?.id ?? '');
+
+  const selectedVenue = venues.find((v) => v.id === draftVenueId) ?? venues[0];
+  const selectedArtist = artists.find((a) => a.id === draftArtistId) ?? artists[0];
+  const isOwned = selectedVenue ? game.ownedVenueIds.includes(selectedVenue.id) : false;
+  const owner =
+    selectedVenue && !isOwned ? game.owners.find((o) => o.id === selectedVenue.ownerId) : undefined;
+  const isSignedArtist = selectedArtist ? game.signedArtistIds.includes(selectedArtist.id) : false;
+  const activeSponsor = staged.sponsorId
+    ? unlockedSponsors.find((s) => s.id === staged.sponsorId) ?? null
+    : null;
 
   const bookCheck =
     selectedVenue && selectedArtist ? canBookShow(game, selectedVenue, selectedArtist) : null;
@@ -729,126 +945,188 @@ function FechaView({
           artist: selectedArtist,
           playerHype: game.hype,
           playerReputation: game.reputacion,
-          isOwnedByPlayer: game.ownedVenueIds.includes(selectedVenue.id),
+          isOwnedByPlayer: isOwned,
+          isSignedArtist,
+          ownerTrust: owner?.playerTrust ?? 0,
+          studiesCompleted: game.studiesCompleted,
+          sponsor: bookings.length === 0 ? activeSponsor : null,
         })
       : null;
 
+  const handleAddBooking = () => {
+    if (!selectedVenue || !selectedArtist || !bookCheck?.ok || bookings.length >= maxShows) return;
+    const next = [...bookings, { venueId: selectedVenue.id, artistId: selectedArtist.id }];
+    onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
+    if (next.length >= maxShows) onDone();
+  };
+
   return (
-    <div className="space-y-2 text-xs">
-      <div className="text-[11px] text-[#424d66]">
-        Elegí local y banda en <strong>{cityName}</strong> (costo: <strong>2 ⚡</strong>).
+    <div className="space-y-2 text-xs max-h-[330px] overflow-y-auto pr-0.5">
+      <div className="flex items-center justify-between text-[11px] text-[#424d66]">
+        <span>
+          Fechas en <strong>{cityName}</strong> (<strong>3 ⚡</strong> c/u)
+        </span>
+        <span className="font-mono-num font-bold text-[#111624]">
+          Cupo: {bookings.length}/{maxShows}
+        </span>
       </div>
 
-      <div>
-        <label htmlFor="v-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
-          1. Local
-        </label>
-        <select
-          id="v-select"
-          className="w-full win95-inset px-2 py-1.5 text-xs font-semibold"
-          value={selectedVenue?.id ?? ''}
-          onChange={(e) => {
-            if (!selectedArtist) return;
-            onUpdateStaged({
-              showBooking: { venueId: e.target.value, artistId: selectedArtist.id },
-            });
-          }}
-        >
-          {venues.map((v) => {
-            const owned = game.ownedVenueIds.includes(v.id);
-            const minEsc = SHOW_MIN_ESCALAFON_BY_TIER[v.tier];
-            const lockTag = !owned && game.escalafon < minEsc ? ` · Req. Esc.${minEsc}` : '';
+      {/* Already queued bookings */}
+      {bookings.length > 0 && (
+        <div className="space-y-1">
+          {bookings.map((b, i) => {
+            const v = game.venues.find((x) => x.id === b.venueId);
+            const a = game.artists.find((x) => x.id === b.artistId);
             return (
-              <option key={v.id} value={v.id}>
-                {v.name} ({v.capacity}p){owned ? ' ★ Propio' : lockTag}
-              </option>
+              <div key={`${b.venueId}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
+                <span className="font-bold truncate">
+                  #{i + 1} {a?.name ?? b.artistId} @ {v?.name ?? b.venueId}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = bookings.filter((_, idx) => idx !== i);
+                    onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
+                  }}
+                  className="text-[#991b1b] font-bold cursor-pointer pl-2"
+                  aria-label="Quitar fecha"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             );
           })}
-        </select>
-      </div>
+        </div>
+      )}
 
-      <div>
-        <label htmlFor="a-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
-          2. Artista
-        </label>
-        <select
-          id="a-select"
-          className="w-full win95-inset px-2 py-1.5 text-xs font-semibold"
-          value={selectedArtist?.id ?? ''}
-          onChange={(e) => {
-            if (!selectedVenue) return;
-            onUpdateStaged({
-              showBooking: { venueId: selectedVenue.id, artistId: e.target.value },
-            });
-          }}
-        >
-          {artists.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)})
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {forecast && (
-        <div className="win95-inset p-2 space-y-1">
-          <div className="flex justify-between font-bold text-[11px]">
-            <span>Inversión previa</span>
-            <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
-          </div>
-          <div className="flex justify-between font-bold text-[11px]">
-            <span>Rango estimado</span>
-            <span
-              className={`font-mono-num ${
-                forecast.maxProfit < 0
-                  ? 'text-[#b91c1c]'
-                  : forecast.minProfit >= 0
-                    ? 'text-[#047857]'
-                    : 'text-[#b45309]'
-              }`}
+      {bookings.length < maxShows && (
+        <>
+          <div>
+            <label htmlFor="v-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+              1. Local
+            </label>
+            <select
+              id="v-select"
+              className="w-full win95-inset px-2 py-1.5 text-xs font-semibold"
+              value={selectedVenue?.id ?? ''}
+              onChange={(e) => setDraftVenueId(e.target.value)}
             >
-              {formatSignedARS(forecast.minProfit)} a {formatSignedARS(forecast.maxProfit)}
-            </span>
+              {venues.map((v) => {
+                const owned = game.ownedVenueIds.includes(v.id);
+                const ow = !owned ? game.owners.find((o) => o.id === v.ownerId) : undefined;
+                const minEsc =
+                  !owned && ow && ow.playerTrust >= 65
+                    ? Math.max(1, SHOW_MIN_ESCALAFON_BY_TIER[v.tier] - 1)
+                    : SHOW_MIN_ESCALAFON_BY_TIER[v.tier];
+                const lockTag = !owned && game.escalafon < minEsc ? ` · Req. Esc.${minEsc}` : '';
+                return (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.capacity}p){owned ? ' ★ Propio' : lockTag}
+                  </option>
+                );
+              })}
+            </select>
           </div>
-          <div className="font-mono-num text-[10px] text-[#424d66]">
-            Público est.: {forecast.minAttendance}–{forecast.maxAttendance}/{forecast.capacity} · Afinidad{' '}
-            {Math.round(forecast.genreAffinity * 100)}%
+
+          <div>
+            <label htmlFor="a-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+              2. Artista
+            </label>
+            <select
+              id="a-select"
+              className="w-full win95-inset px-2 py-1.5 text-xs font-semibold"
+              value={selectedArtist?.id ?? ''}
+              onChange={(e) => setDraftArtistId(e.target.value)}
+            >
+              {artists.map((a) => {
+                const signed = game.signedArtistIds.includes(a.id);
+                return (
+                  <option key={a.id} value={a.id}>
+                    {signed ? '★ ' : ''}
+                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)})
+                  </option>
+                );
+              })}
+            </select>
           </div>
-        </div>
-      )}
 
-      {bookCheck && !bookCheck.ok && (
-        <div className="bg-[#fee2e2] border-2 border-[#991b1b] px-2 py-1.5 text-[11px] font-bold text-[#7f1d1d]">
-          No habilitado: {bookCheck.reason}
-        </div>
-      )}
+          {unlockedSponsors.length > 0 && bookings.length === 0 && (
+            <div>
+              <label htmlFor="s-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+                3. Auspiciante (opcional)
+              </label>
+              <select
+                id="s-select"
+                className="w-full win95-inset px-2 py-1.5 text-xs font-semibold"
+                value={staged.sponsorId ?? ''}
+                onChange={(e) => onUpdateStaged({ sponsorId: e.target.value || null })}
+              >
+                <option value="">Sin auspicio</option>
+                {unlockedSponsors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} (+{formatARS(s.bonusCash)} · +{s.hypeBonusPct}% Hype)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-      <div className="flex gap-1.5 pt-1">
-        {staged.showBooking && (
+          {forecast && (
+            <div className="win95-inset p-2 space-y-1">
+              <div className="flex justify-between font-bold text-[11px]">
+                <span>Inversión previa</span>
+                <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
+              </div>
+              <div className="flex justify-between font-bold text-[11px]">
+                <span>Rango estimado</span>
+                <span
+                  className={`font-mono-num ${
+                    forecast.maxProfit < 0
+                      ? 'text-[#b91c1c]'
+                      : forecast.minProfit >= 0
+                        ? 'text-[#047857]'
+                        : 'text-[#b45309]'
+                  }`}
+                >
+                  {formatSignedARS(forecast.minProfit)} a {formatSignedARS(forecast.maxProfit)}
+                </span>
+              </div>
+              <div className="font-mono-num text-[10px] text-[#424d66]">
+                Público est.: {forecast.minAttendance}–{forecast.maxAttendance}/{forecast.capacity} · Afinidad{' '}
+                {Math.round(forecast.genreAffinity * 100)}%
+                {forecast.rentDiscountPct > 0 ? ` · Alq -${forecast.rentDiscountPct}%` : ''}
+                {forecast.cachetDiscountPct > 0 ? ` · Caché -${forecast.cachetDiscountPct}%` : ''}
+              </div>
+            </div>
+          )}
+
+          {bookCheck && !bookCheck.ok && (
+            <div className="bg-[#fee2e2] border-2 border-[#991b1b] px-2 py-1.5 text-[11px] font-bold text-[#7f1d1d]">
+              No habilitado: {bookCheck.reason}
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => onUpdateStaged({ showBooking: null })}
-            className="win95-btn px-2.5 py-2 text-xs font-bold"
+            disabled={!bookCheck?.ok}
+            onClick={handleAddBooking}
+            className="win95-btn win95-btn-active w-full py-2 text-xs font-bold flex items-center justify-center gap-1"
           >
-            Quitar
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            Sumar fecha ({bookings.length + 1}/{maxShows})
           </button>
-        )}
+        </>
+      )}
+
+      {bookings.length >= maxShows && (
         <button
           type="button"
-          disabled={!bookCheck?.ok}
-          onClick={() => {
-            if (selectedVenue && selectedArtist && bookCheck?.ok) {
-              onUpdateStaged({
-                showBooking: { venueId: selectedVenue.id, artistId: selectedArtist.id },
-              });
-              onDone();
-            }
-          }}
-          className="win95-btn win95-btn-active flex-1 py-2 text-xs font-bold"
+          onClick={onDone}
+          className="win95-btn w-full py-1.5 text-xs font-bold"
         >
-          Confirmar fecha ✓
+          Listo, volver al menú ✓
         </button>
-      </div>
+      )}
     </div>
   );
 }
@@ -862,14 +1140,22 @@ function BarraView({
   staged: StagedDecisions;
   onUpdateStaged: (patch: Partial<StagedDecisions>) => void;
 }) {
-  const estConcession = estimateConcessionNetProfit(game.reputacion, game.barConcessions);
+  const estConcession = estimateConcessionNetProfit(
+    game.reputacion,
+    game.barConcessions,
+    game.studiesCompleted,
+  );
   const maxBars = getMaxBarConcessions(game.escalafon);
   const atBarCap = game.barConcessions >= maxBars;
   const venues = game.venues.filter((v) => v.cityId === game.activeCityId);
   const lots = game.availableLots.filter((l) => l.cityId === game.activeCityId);
+  const launderPreview =
+    game.blackCash > 0
+      ? computeLaunderNet(Math.min(game.blackCash, Math.max(400_000, Math.round(game.blackCash * 0.5))), game.hasAccountant)
+      : null;
 
   return (
-    <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5 text-xs">
+    <div className="space-y-2 max-h-[320px] overflow-y-auto pr-0.5 text-xs">
       <div className="win95-inset p-2 flex items-center justify-between gap-2">
         <div>
           <div className="font-bold">
@@ -924,23 +1210,33 @@ function BarraView({
         </button>
       </div>
 
-      {game.blackCash >= 100_000 && (
-        <button
-          type="button"
-          onClick={() =>
-            onUpdateStaged({
-              launderAmount: staged.launderAmount ? 0 : Math.round(game.blackCash * 0.5),
-            })
-          }
-          className={`win95-btn w-full p-1.5 text-[11px] font-bold ${
-            staged.launderAmount ? 'win95-btn-active' : ''
-          }`}
-        >
-          {staged.launderAmount
-            ? `Blanquear ${formatARS(staged.launderAmount)} ✓`
-            : `Blanquear 50% en negro (${formatARS(Math.round(game.blackCash * 0.5))})`}
-        </button>
-      )}
+      {/* Realistic informal cash note */}
+      <div className="win95-inset p-2 bg-[#fff8dc] text-[10px] space-y-1">
+        <div className="text-[#263047] leading-snug">
+          Tus gastos diarios se cubren primero en efectivo. Pasar hasta{' '}
+          <strong>{formatARS(ECONOMY_CONFIG.freeInformalLaunderWeeklyCap)}/sem</strong> a caja es{' '}
+          <strong>0% comisión</strong>; el excedente paga {game.hasAccountant ? '6% (contador)' : '12%'}.
+        </div>
+        {game.blackCash > 0 && launderPreview && (
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateStaged({
+                launderAmount: staged.launderAmount
+                  ? 0
+                  : Math.min(game.blackCash, Math.max(400_000, Math.round(game.blackCash * 0.5))),
+              })
+            }
+            className={`win95-btn w-full p-1.5 text-[10px] font-bold ${
+              staged.launderAmount ? 'win95-btn-active' : ''
+            }`}
+          >
+            {staged.launderAmount
+              ? `Pasar ${formatARS(staged.launderAmount)} ✓`
+              : `Pasar ${formatARS(launderPreview.netClean + launderPreview.feePaid)} (com. ${formatARS(launderPreview.feePaid)})`}
+          </button>
+        )}
+      </div>
 
       <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">
         Locales y lotes en tu plaza

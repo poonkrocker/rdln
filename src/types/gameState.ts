@@ -48,6 +48,22 @@ export interface ShowReport {
   upfrontCost: number;
   netProfit: number;
   venueHeatDelta: number;
+  sponsorName?: string;
+  sponsorBonus?: number;
+  exhaustedPenalty?: boolean;
+}
+
+export interface Sponsor {
+  id: string;
+  name: string;
+  cityId: CityId | 'all';
+  minCalle: number;
+  minReputacion: number;
+  minEscalafon?: number;
+  unlockCost: number;
+  bonusCash: number;
+  hypeBonusPct: number;
+  tagline: string;
 }
 
 export type TransactionCategory =
@@ -66,7 +82,10 @@ export type TransactionCategory =
   | 'evento'
   | 'legal'
   | 'embargo'
-  | 'seguridad';
+  | 'seguridad'
+  | 'auspicio'
+  | 'regalias'
+  | 'contacto';
 
 export interface TransactionEntry {
   id: string;
@@ -79,12 +98,20 @@ export interface TransactionEntry {
   cause: string;
 }
 
+export type StudyTrack = 'oficio' | 'instrumento' | 'carrera';
+
 export interface StudyCourse {
   id: string;
+  track: StudyTrack;
   title: string;
   weeks: number;
   cost: number;
+  weeklyEnergyCost: number;
+  minEscalafon?: number;
+  requiresStudyIds?: string[];
+  requiresAnyTrack?: 'instrumento';
   description: string;
+  perkSummary: string;
   effects: {
     reputacion?: number;
     calle?: number;
@@ -133,9 +160,11 @@ export interface GameState {
   hasAccountant: boolean;
   securityLevel: number;
 
-  // Ownership & Hard Game Over
+  // Ownership, Roster, Sponsors & Hard Game Over
   ownedVenueIds: string[];
   primaryVenueId: string | null;
+  signedArtistIds: string[];
+  unlockedSponsorIds: string[];
   badLuckStreakMainVenue: number;
   ambushWarningActive: boolean;
   ambushSourceOwnerId: string | null;
@@ -153,6 +182,7 @@ export interface GameState {
   pendingEvent: CityExclusiveEvent | null;
   weeklyDigest: WeeklyHeadline[];
   lastShowReport: ShowReport | null;
+  lastWeekShowReports: ShowReport[];
   transactionLog: TransactionEntry[];
 }
 
@@ -167,6 +197,10 @@ export interface WeeklyDecisions {
   restThisWeek?: boolean;
   extraGigId?: string | null;
   showBooking?: ShowBookingDecision | null;
+  showBookings?: ShowBookingDecision[];
+  sponsorId?: string | null;
+  signArtistId?: string | null;
+  unlockSponsorId?: string | null;
   buyBarConcession?: boolean;
   purchaseVenueId?: string | null;
   purchaseLotId?: string | null;
@@ -180,6 +214,7 @@ export interface WeeklyDecisions {
   travelToCityId?: CityId | null;
   ambushResponse?: AmbushResponse;
   launderAmount?: number;
+  inviteOwnerId?: string | null;
   sabotageOwnerId?: string | null;
   mendRelationOwnerId?: string | null;
   payBail?: boolean;

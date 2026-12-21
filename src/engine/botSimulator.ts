@@ -1,8 +1,11 @@
-import type { GameState, WeeklyDecisions } from '../types';
+import type { GameState, ShowBookingDecision, WeeklyDecisions } from '../types';
 import {
   CONCESSION_CONFIG,
   STUDY_CATALOG,
+  canEnrollStudy,
+  getArtistSigningCost,
   getMaxBarConcessions,
+  getMaxWeeklyShows,
 } from './economyConfig';
 import { createInitialGameState } from './initialState';
 import { computeNetWorth } from './progression';
@@ -50,8 +53,10 @@ export const BOT_PROFILES: Array<{ id: BotProfile; label: string }> = [
 ];
 
 function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecisions {
+  const isTired = state.energy < 40;
   const decisions: WeeklyDecisions = {
-    workBaseShift: true,
+    workBaseShift: !isTired || state.whiteCash < 150_000,
+    restThisWeek: isTired,
     ambushResponse: state.ambushWarningActive
       ? state.whiteCash >= 220_000
         ? 'reinforce_security'
@@ -67,10 +72,12 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
   }
 
   if (profile === 'conservador') {
-    decisions.extraGigId = 'gig_legal_volanteo';
+    if (!isTired) decisions.extraGigId = state.escalafon >= 3 ? 'gig_legal_privada_vip' : 'gig_legal_volanteo';
     if (!state.activeStudyId) {
       const nextStudy = STUDY_CATALOG.find(
-        (c) => !state.studiesCompleted.includes(c.id) && state.whiteCash >= c.cost + 200_000,
+        (c) =>
+          canEnrollStudy(c, state).ok &&
+          state.whiteCash >= c.cost + 180_000,
       );
       if (nextStudy) decisions.enrollStudyId = nextStudy.id;
     }
@@ -83,25 +90,27 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
   }
 
   if (profile === 'agresivo_calle') {
-    if (state.streetTier >= 3 && state.escalafon >= 4) {
-      decisions.extraGigId = 'gig_sub_t4_distribucion';
-    } else if (state.streetTier >= 2 && state.escalafon >= 3) {
-      decisions.extraGigId = 'gig_sub_t3_remis_nocturno';
-    } else if (state.streetTier >= 1 && state.escalafon >= 2) {
-      decisions.extraGigId = 'gig_sub_t2_guardarropa';
-    } else {
-      decisions.extraGigId = 'gig_sub_t1_bano';
+    if (!isTired) {
+      if (state.streetTier >= 3 && state.escalafon >= 4) {
+        decisions.extraGigId = 'gig_sub_t4_distribucion';
+      } else if (state.streetTier >= 2 && state.escalafon >= 3) {
+        decisions.extraGigId = 'gig_sub_t3_remis_nocturno';
+      } else if (state.streetTier >= 1 && state.escalafon >= 2) {
+        decisions.extraGigId = 'gig_sub_t2_guardarropa';
+      } else {
+        decisions.extraGigId = 'gig_sub_t1_bano';
+      }
     }
-    if (state.blackCash >= 400_000) {
-      decisions.launderAmount = Math.round(state.blackCash * 0.5);
+    if (state.blackCash >= 350_000) {
+      decisions.launderAmount = Math.min(state.blackCash, 400_000);
     }
-    if (!state.hasLawyer && state.whiteCash >= 600_000) {
+    if (!state.hasLawyer && state.whiteCash >= 500_000) {
       decisions.toggleLawyer = true;
     }
   }
 
   if (profile === 'magnate_deuda') {
-    decisions.extraGigId = 'gig_legal_carga_sonido';
+    if (!isTired) decisions.extraGigId = 'gig_legal_carga_sonido';
     if (
       state.barConcessions === 0 &&
       state.debt === 0 &&
@@ -118,21 +127,34 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
     if (state.debt > 0 && state.whiteCash >= 350_000) {
       decisions.payDebtAmount = Math.min(state.debt, 200_000);
     }
-    // Book a sensible affordable show matching current escalafón
-    const affordableVenues = state.venues
-      .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
-      .sort((a, b) => b.capacity - a.capacity);
-    const localArtists = state.artists
-      .filter((a) => a.stage !== 'retirado' && a.homeCityId === state.activeCityId)
-      .sort((a, b) => a.cachet - b.cachet);
-    for (const v of affordableVenues) {
-      const a = localArtists[0];
-      if (a && canBookShow(state, v, a).ok) {
-        decisions.showBooking = { venueId: v.id, artistId: a.id, ticketPriceFactor: 1.05 };
-        break;
+    // Sign an affordable emerging free-agent artist when flush
+    if (state.signedArtistIds.length === 0 && state.whiteCash >= 700_000) {
+      const freeArtist = state.artists
+        .filter((a) => a.rosterOwnerId === null && a.stage !== 'retirado')
+        .sort((a, b) => a.cachet - b.cachet)[0];
+      if (freeArtist && state.whiteCash >= getArtistSigningCost(freeArtist, state.studiesCompleted) + 250_000) {
+        decisions.signArtistId = freeArtist.id;
       }
     }
-    // Buy a cheap lot when flush
+    // Book up to maxShows when energy permits
+    if (state.energy >= 60) {
+      const maxSlots = getMaxWeeklyShows(state.escalafon, state.studiesCompleted);
+      const affordableVenues = state.venues
+        .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
+        .sort((a, b) => b.capacity - a.capacity);
+      const localArtists = state.artists
+        .filter((a) => a.stage !== 'retirado' && a.homeCityId === state.activeCityId)
+        .sort((a, b) => a.cachet - b.cachet);
+      const bookings: ShowBookingDecision[] = [];
+      for (const v of affordableVenues) {
+        if (bookings.length >= maxSlots) break;
+        const a = localArtists[bookings.length % localArtists.length];
+        if (a && canBookShow(state, v, a).ok) {
+          bookings.push({ venueId: v.id, artistId: a.id, ticketPriceFactor: 1.05 });
+        }
+      }
+      if (bookings.length > 0) decisions.showBookings = bookings;
+    }
     if (state.ownedVenueIds.length === 0 && state.whiteCash >= 1_400_000) {
       const lot = state.availableLots.find(
         (l) => l.cityId === state.activeCityId && l.salePrice <= 1_000_000,
@@ -142,8 +164,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
   }
 
   if (profile === 'exploit_shows') {
-    // Adversarial bot: greedily tries to rent the BIGGEST venue with the BIGGEST artist every week.
-    decisions.extraGigId = 'gig_legal_carga_sonido';
+    if (!isTired) decisions.extraGigId = 'gig_legal_carga_sonido';
     const biggestVenue = [...state.venues]
       .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
       .sort((a, b) => b.capacity - a.capacity)[0];
@@ -161,7 +182,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
 
   if (profile === 'caida_y_recuperacion') {
     if (state.week < 20) {
-      decisions.extraGigId = 'gig_border_reventa_vip';
+      if (!isTired) decisions.extraGigId = 'gig_border_reventa_vip';
       if (
         state.whiteCash >= CONCESSION_CONFIG.acquisitionCost + 150_000 &&
         state.barConcessions < Math.min(1, getMaxBarConcessions(state.escalafon))
@@ -169,7 +190,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
         decisions.buyBarConcession = true;
       }
     } else {
-      decisions.extraGigId = 'gig_legal_carga_sonido';
+      if (!isTired) decisions.extraGigId = 'gig_legal_carga_sonido';
       if (state.debt > 0 && state.whiteCash >= 300_000) {
         decisions.payDebtAmount = Math.min(state.debt, 150_000);
       }

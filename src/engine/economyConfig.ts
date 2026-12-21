@@ -1,4 +1,4 @@
-import type { ArtistLifecycleStage, Season, StudyCourse, VenueTier } from '../types';
+import type { Artist, ArtistLifecycleStage, Season, Sponsor, StudyCourse, VenueTier } from '../types';
 import { rollLuckFactor as rollLuckBase } from './rng';
 
 export interface EconomyConfig {
@@ -18,8 +18,18 @@ export interface EconomyConfig {
   travelCost: number;
   permitInvestmentCost: number;
   permitInvestmentGain: number;
+  contactInviteCost: number;
+  contactInviteEnergyCost: number;
   sabotageCost: number;
+  sabotageEnergyCost: number;
   mendRelationCost: number;
+  mendRelationEnergyCost: number;
+  baseShiftEnergyCost: number;
+  showEnergyCost: number;
+  weeklyNaturalEnergyRecovery: number;
+  exhaustedEnergyRecovery: number;
+  restEnergyRecovery: number;
+  freeInformalLaunderWeeklyCap: number;
   launderFeeRatio: number;
   accountantLaunderFactor: number;
   lawyerWeeklyRetainer: number;
@@ -105,10 +115,21 @@ export const ECONOMY_CONFIG: EconomyConfig = {
   travelCost: 85_000,
   permitInvestmentCost: 220_000,
   permitInvestmentGain: 25,
-  sabotageCost: 120_000,
+  contactInviteCost: 45_000,
+  contactInviteEnergyCost: 20,
+  sabotageCost: 95_000,
+  sabotageEnergyCost: 20,
   mendRelationCost: 140_000,
-  launderFeeRatio: 0.25,
-  accountantLaunderFactor: 0.85,
+  mendRelationEnergyCost: 10,
+  baseShiftEnergyCost: 30,
+  showEnergyCost: 30,
+  weeklyNaturalEnergyRecovery: 50,
+  exhaustedEnergyRecovery: 40,
+  restEnergyRecovery: 95,
+  // Informal small cash circulates freely; fees only apply above $400k/week
+  freeInformalLaunderWeeklyCap: 400_000,
+  launderFeeRatio: 0.12,
+  accountantLaunderFactor: 0.94,
   lawyerWeeklyRetainer: 110_000,
   accountantWeeklyRetainer: 85_000,
   securityWeeklyCostPerLevel: 95_000,
@@ -132,8 +153,36 @@ export function getMaxBarConcessions(escalafon: number): number {
 }
 
 /**
+ * Multi-show weekly slots: scales with escalafon and long career study.
+ */
+export function getMaxWeeklyShows(escalafon: number, studiesCompleted: string[] = []): number {
+  const bonus = studiesCompleted.includes('study_carrera_admin_espectaculos') ? 1 : 0;
+  if (escalafon >= 7) return 3;
+  if (escalafon >= 4) return Math.min(3, 2 + bonus);
+  return Math.min(2, 1 + bonus);
+}
+
+export function getArtistSigningCost(artist: Artist, studiesCompleted: string[] = []): number {
+  const hasProd = studiesCompleted.includes('study_produccion_musical');
+  return Math.round(artist.cachet * (hasProd ? 1.8 : 2.2));
+}
+
+export function computeLaunderNet(
+  grossAmount: number,
+  hasAccountant: boolean,
+): { netClean: number; feePaid: number; freePart: number; taxedPart: number } {
+  const gross = Math.max(0, Math.round(grossAmount));
+  const freePart = Math.min(gross, ECONOMY_CONFIG.freeInformalLaunderWeeklyCap);
+  const taxedPart = Math.max(0, gross - freePart);
+  const taxedNet = Math.round(
+    taxedPart * (hasAccountant ? ECONOMY_CONFIG.accountantLaunderFactor : 1 - ECONOMY_CONFIG.launderFeeRatio),
+  );
+  const netClean = freePart + taxedNet;
+  return { netClean, feePaid: gross - netClean, freePart, taxedPart };
+}
+
+/**
  * Canonical single source of truth for raid, prison, forfeiture, and ambush rules.
- * (Previously duplicated inside extra_gigs.json in starter v3.3.)
  */
 export const LEGAL_AND_ARREST_CONFIG: LegalAndArrestConfig = {
   heatThresholdForRaid: 80,
@@ -203,52 +252,233 @@ export const ESCALAFON_THRESHOLDS: Record<number, EscalafonThreshold> = {
   10: { netWorth: 60_000_000, ownedVenues: 5, reputacion: 97, hype: 92, calle: 85, rosterOrConcessions: 10 },
 };
 
+/**
+ * Expanded 12-course catalog across 3 tracks:
+ * - oficio (short practical courses)
+ * - instrumento (musical & DJ training)
+ * - carrera (long strategic careers unlocking real multipliers)
+ */
 export const STUDY_CATALOG: StudyCourse[] = [
+  // Oficios (4)
   {
     id: 'study_gestion_bar',
+    track: 'oficio',
     title: 'Costos y Stock de Barra',
     weeks: 2,
     cost: 120_000,
-    description: 'Mejora el control de compras, mermas y márgenes de noche.',
-    effects: { reputacion: 4, magnate: 12 },
+    weeklyEnergyCost: 10,
+    description: 'Control de compras, mermas y márgenes de noche.',
+    perkSummary: '+15% ganancia neta en barras concesionadas',
+    effects: { reputacion: 4, magnate: 10 },
   },
   {
     id: 'study_produccion_sonido',
+    track: 'oficio',
     title: 'Producción Técnica de Bailes',
     weeks: 3,
     cost: 185_000,
-    description: 'Aprende riders, acústica y armado rápido para evitar papelones.',
-    effects: { reputacion: 6, hype: 6, idolo: 14 },
+    weeklyEnergyCost: 10,
+    description: 'Riders, acústica y armado rápido para evitar papelones.',
+    perkSummary: '-10% costo de seguridad/técnica en fechas',
+    effects: { reputacion: 6, hype: 6, idolo: 10 },
   },
   {
     id: 'study_marketing_nocturno',
+    track: 'oficio',
     title: 'Marketing de Redes y RRPP',
-    weeks: 2,
+    weeks: 3,
     cost: 160_000,
-    description: 'Optimiza campañas locales y venta anticipada en cada plaza.',
-    effects: { hype: 10, idolo: 12 },
+    weeklyEnergyCost: 10,
+    description: 'Campañas locales y venta anticipada en cada plaza.',
+    perkSummary: '+10 Hype inmediato y mejor base de convocatoria',
+    effects: { hype: 10, idolo: 10 },
   },
   {
     id: 'study_habilitaciones_derecho',
+    track: 'oficio',
     title: 'Normativa Municipal y Habilitaciones',
-    weeks: 3,
+    weeks: 4,
     cost: 240_000,
-    description: 'Clave para destrabar depósitos, reducir fricción vecinal y negociar con inspectores.',
-    effects: { reputacion: 8, calle: 6, magnate: 10, titiritero: 10 },
+    weeklyEnergyCost: 10,
+    description: 'Destraba depósitos, baja fricción vecinal y ordena papeles.',
+    perkSummary: '+8 Reputación, +6 Calle y mejor posición legal',
+    effects: { reputacion: 8, calle: 6, magnate: 8, titiritero: 8 },
+  },
+
+  // Instrumentos & Música (5)
+  {
+    id: 'study_inst_teclado',
+    track: 'instrumento',
+    title: 'Teclado Cuartetero',
+    weeks: 4,
+    cost: 170_000,
+    weeklyEnergyCost: 10,
+    description: 'Bases de tunga-tunga y arreglos para sumarte a bandas locales.',
+    perkSummary: 'Habilita Producción Musical + sube Talento',
+    effects: { idolo: 12, reputacion: 4, hype: 4 },
   },
   {
+    id: 'study_inst_percusion',
+    track: 'instrumento',
+    title: 'Percusión y Congas',
+    weeks: 5,
+    cost: 205_000,
+    weeklyEnergyCost: 10,
+    description: 'Ritmo de escenario para cuarteto, cumbia y folklore.',
+    perkSummary: 'Habilita Producción Musical + sube Calle y Talento',
+    effects: { idolo: 12, calle: 6, hype: 4 },
+  },
+  {
+    id: 'study_inst_dj_mezcla',
+    track: 'instrumento',
+    title: 'DJing y Mezcla en Vivo',
+    weeks: 5,
+    cost: 240_000,
+    weeklyEnergyCost: 10,
+    description: 'Control de pista, transiciones y armado de previas.',
+    perkSummary: '+6% convocatoria en tus fechas + habilita Producción Musical',
+    effects: { idolo: 14, hype: 8 },
+  },
+  {
+    id: 'study_inst_acordeon',
+    track: 'instrumento',
+    title: 'Acordeón y Folklore Popular',
+    weeks: 6,
+    cost: 290_000,
+    weeklyEnergyCost: 10,
+    minEscalafon: 2,
+    description: 'Sello clásico del interior y gran llegada a públicos tradicionales.',
+    perkSummary: 'Habilita Producción Musical + fuerte boost de Reputación',
+    effects: { idolo: 15, reputacion: 8, calle: 4 },
+  },
+  {
+    id: 'study_produccion_musical',
+    track: 'instrumento',
+    title: 'Producción Musical en Estudio',
+    weeks: 8,
+    cost: 480_000,
+    weeklyEnergyCost: 20,
+    requiresAnyTrack: 'instrumento',
+    description: 'Grabar demos propios y desarrollar bandas exclusivas desde cero.',
+    perkSummary: 'Descuento extra al firmar (-15% cachet) y coste de firma reducido',
+    effects: { idolo: 20, magnate: 8, reputacion: 8 },
+  },
+
+  // Carreras Largas (3)
+  {
     id: 'study_negociacion_rosca',
+    track: 'carrera',
     title: 'Negociación de Contratos y Rosca',
-    weeks: 4,
+    weeks: 6,
     cost: 340_000,
-    description: 'Te enseña a cerrar fechas pesadas sin regalar la llave del local.',
+    weeklyEnergyCost: 15,
+    minEscalafon: 2,
+    description: 'Cerrar fechas pesadas y artistas sin regalar la llave del local.',
+    perkSummary: '+12 Calle y +18 Titiritero',
     effects: { calle: 12, titiritero: 18, magnate: 6 },
+  },
+  {
+    id: 'study_carrera_admin_espectaculos',
+    track: 'carrera',
+    title: 'Tecnicatura en Admin. de Espectáculos',
+    weeks: 10,
+    cost: 680_000,
+    weeklyEnergyCost: 20,
+    minEscalafon: 3,
+    description: 'Carrera formal para manejar producción múltiple y logística simultánea.',
+    perkSummary: '+1 fecha adicional por semana (hasta Esc. 6)',
+    effects: { magnate: 16, reputacion: 10, titiritero: 8 },
+  },
+  {
+    id: 'study_carrera_gerencia_nocturna',
+    track: 'carrera',
+    title: 'Diplomatura en Gerencia Nocturna',
+    weeks: 14,
+    cost: 1_150_000,
+    weeklyEnergyCost: 20,
+    minEscalafon: 4,
+    description: 'Dirección profesional de complejos, contratos y plazas múltiples.',
+    perkSummary: '-15% costo de alquiler en todas las fechas',
+    effects: { magnate: 22, reputacion: 14, hype: 6 },
   },
 ];
 
+export const SPONSOR_CATALOG: Sponsor[] = [
+  {
+    id: 'spon_kiosco_esquina',
+    name: 'El Kiosco de la Esquina',
+    cityId: 'cordoba',
+    minCalle: 0,
+    minReputacion: 28,
+    unlockCost: 35_000,
+    bonusCash: 95_000,
+    hypeBonusPct: 10,
+    tagline: 'Hielo, birra y volantes en el mostrador de Alberdi.',
+  },
+  {
+    id: 'spon_hielo_alberdi',
+    name: 'Hielo y Bebidas Alberdi',
+    cityId: 'cordoba',
+    minCalle: 25,
+    minReputacion: 0,
+    unlockCost: 65_000,
+    bonusCash: 165_000,
+    hypeBonusPct: 10,
+    tagline: 'Reparto de madrugada y carteles en las previas.',
+  },
+  {
+    id: 'spon_radio_docta',
+    name: 'FM La Docta 99.5',
+    cityId: 'cordoba',
+    minCalle: 0,
+    minReputacion: 45,
+    unlockCost: 110_000,
+    bonusCash: 240_000,
+    hypeBonusPct: 14,
+    tagline: 'Menciones al aire toda la semana y sorteo de entradas.',
+  },
+  {
+    id: 'spon_distribuidora_norte',
+    name: 'Distribuidora El Norte',
+    cityId: 'all',
+    minCalle: 30,
+    minReputacion: 40,
+    minEscalafon: 4,
+    unlockCost: 160_000,
+    bonusCash: 340_000,
+    hypeBonusPct: 12,
+    tagline: 'Auspicio regional para giras y bailes de mediana/gran escala.',
+  },
+];
+
+export function canEnrollStudy(
+  course: StudyCourse,
+  state: { escalafon: number; studiesCompleted: string[]; whiteCash: number; activeStudyId: string | null },
+): { ok: boolean; reason?: string } {
+  if (state.studiesCompleted.includes(course.id)) return { ok: false, reason: 'Ya completado' };
+  if (state.activeStudyId) return { ok: false, reason: 'Ya estás cursando otro estudio' };
+  if (course.minEscalafon && state.escalafon < course.minEscalafon) {
+    return { ok: false, reason: `Req. Escalafón ${course.minEscalafon}` };
+  }
+  if (course.requiresStudyIds?.some((id) => !state.studiesCompleted.includes(id))) {
+    return { ok: false, reason: 'Falta materia previa' };
+  }
+  if (course.requiresAnyTrack) {
+    const hasTrack = STUDY_CATALOG.some(
+      (c) => c.track === course.requiresAnyTrack && state.studiesCompleted.includes(c.id),
+    );
+    if (!hasTrack) {
+      return { ok: false, reason: 'Requiere completar un instrumento primero' };
+    }
+  }
+  if (state.whiteCash < course.cost) {
+    return { ok: false, reason: `Necesitás $${course.cost.toLocaleString('es-AR')}` };
+  }
+  return { ok: true };
+}
+
 export function getSeasonForWeek(week: number): Season {
   const w = ((week - 1) % 52) + 1;
-  // Southern hemisphere calendar starting in January (verano)
   if (w <= 12 || w >= 49) return 'verano';
   if (w <= 25) return 'otono';
   if (w <= 38) return 'invierno';
@@ -264,10 +494,16 @@ export function rollLuckFactor(rng: () => number, cfg = ECONOMY_CONFIG): number 
   return rollLuckBase(rng, cfg.luckRange);
 }
 
-export function estimateConcessionNetProfit(reputation: number, concessionsCount: number): number {
+export function estimateConcessionNetProfit(
+  reputation: number,
+  concessionsCount: number,
+  studiesCompleted: string[] = [],
+): number {
   if (concessionsCount <= 0) return 0;
   const gross =
     (CONCESSION_CONFIG.baseWeeklyRevenue + reputation * CONCESSION_CONFIG.revenuePerReputation) *
     CONCESSION_CONFIG.shareRatio;
-  return Math.round((gross - CONCESSION_CONFIG.weeklyOverhead) * concessionsCount);
+  const rawNet = (gross - CONCESSION_CONFIG.weeklyOverhead) * concessionsCount;
+  const barStudyBonus = studiesCompleted.includes('study_gestion_bar') && rawNet > 0 ? 1.15 : 1;
+  return Math.round(rawNet * barStudyBonus);
 }

@@ -1,6 +1,8 @@
 import type {
   EventStatEffect,
   GameState,
+  ShowBookingDecision,
+  ShowReport,
   TransactionEntry,
   WeeklyDecisions,
   WeeklyHeadline,
@@ -10,9 +12,14 @@ import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
+  SPONSOR_CATALOG,
   STUDY_CATALOG,
+  canEnrollStudy,
+  computeLaunderNet,
   estimateConcessionNetProfit,
+  getArtistSigningCost,
   getMaxBarConcessions,
+  getMaxWeeklyShows,
   getSeasonForWeek,
   rollLuckFactor,
 } from './economyConfig';
@@ -69,7 +76,8 @@ function applyStatEffect(
 
 /**
  * Pure, deterministic weekly turn resolver.
- * Given identical (state, decisions), always produces identical next GameState.
+ * Energy now persists across weeks: actions deduct real energy and only recover
+ * partially at end of week (or fully when resting).
  */
 export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): GameState {
   if (inputState.isDead) {
@@ -90,20 +98,9 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     });
   };
 
-  // Recover weekly energy baseline
-  state.energy = state.maxEnergy;
-
-  if (decisions.restThisWeek && state.prisonWeeksRemaining === 0) {
-    state.playerHeat = Math.max(0, state.playerHeat - 6);
-    state.rightHandLoyalty = clamp(state.rightHandLoyalty + 2, 0, 100);
-    headlines.push({
-      id: `hl_rest_${currentWeek}`,
-      week: currentWeek,
-      cityId: state.activeCityId,
-      severity: 'info',
-      text: 'Te tomaste la semana más tranqui para bajar el perfil y cuidar la cabeza.',
-    });
-  }
+  // Start turn with persisted energy (clamped) and clear this week's show reports
+  state.energy = clamp(state.energy, 0, state.maxEnergy);
+  state.lastWeekShowReports = [];
 
   // Toggle lawyer / accountant retainers
   if (decisions.toggleLawyer) {
@@ -143,6 +140,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
   // Prison turn path
   if (state.prisonWeeksRemaining > 0) {
     state.prisonWeeksRemaining -= 1;
+    state.energy = clamp(state.energy + 45, 0, state.maxEnergy);
     state.playerHeat = Math.max(0, state.playerHeat - ECONOMY_CONFIG.playerHeatDecayPerWeek * 2);
 
     const eff = state.hasLawyer
@@ -150,7 +148,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       : LEGAL_AND_ARREST_CONFIG.remoteMgmtEfficiencyWithoutLawyer;
 
     const remoteBarNet = Math.round(
-      estimateConcessionNetProfit(state.reputacion, state.barConcessions) * eff,
+      estimateConcessionNetProfit(state.reputacion, state.barConcessions, state.studiesCompleted) * eff,
     );
     if (remoteBarNet !== 0) {
       state.whiteCash += remoteBarNet;
@@ -267,13 +265,10 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
   }
 
-  // Optional money laundering (blackCash -> whiteCash)
+  // Smart informal cash / laundering (0% fee up to freeInformalLaunderWeeklyCap)
   if (decisions.launderAmount && decisions.launderAmount > 0 && state.blackCash > 0) {
     const gross = Math.min(decisions.launderAmount, state.blackCash);
-    const factor = state.hasAccountant
-      ? ECONOMY_CONFIG.accountantLaunderFactor
-      : 1 - ECONOMY_CONFIG.launderFeeRatio;
-    const netClean = Math.round(gross * factor);
+    const { netClean, feePaid, taxedPart } = computeLaunderNet(gross, state.hasAccountant);
     state.blackCash -= gross;
     state.whiteCash += netClean;
     state.playerHeat = Math.max(0, state.playerHeat - 2);
@@ -283,31 +278,55 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       category: 'legal',
       amount: netClean,
       currency: 'white',
-      cause: state.hasAccountant
-        ? 'Blanqueo contable con estudio asesor'
-        : 'Blanqueo informal de caja negra',
+      cause:
+        taxedPart === 0
+          ? `Efectivo pasado a caja sin comisión (monto chico ≤ $${ECONOMY_CONFIG.freeInformalLaunderWeeklyCap.toLocaleString('es-AR')})`
+          : `Blanqueo (${state.hasAccountant ? 'con contador' : 'informal'}), comisión $${feePaid.toLocaleString('es-AR')}`,
+    });
+  }
+
+  // Rest flag info (applied at end of week for full energy recovery)
+  if (decisions.restThisWeek) {
+    state.playerHeat = Math.max(0, state.playerHeat - 6);
+    state.rightHandLoyalty = clamp(state.rightHandLoyalty + 2, 0, 100);
+    headlines.push({
+      id: `hl_rest_${currentWeek}`,
+      week: currentWeek,
+      cityId: state.activeCityId,
+      severity: 'info',
+      text: 'Te tomaste la semana más tranqui: recargás energía a fondo y bajás el Cobanímetro.',
     });
   }
 
   // Base legal shift income (anti-soft-lock floor)
   if (decisions.workBaseShift) {
-    const rng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, 'base_shift'));
-    const baseWage = ECONOMY_CONFIG.wageByEscalafon[state.escalafon] ?? ECONOMY_CONFIG.baseLegalGigPay;
-    const pay = Math.round(baseWage * rollRange(rng, 0.92, 1.08));
-    state.whiteCash += pay;
-    state.energy = clamp(state.energy - 35, 0, state.maxEnergy);
-    if (state.reputacion < 35) {
-      state.reputacion = clamp(state.reputacion + 1, 0, 35);
+    if (state.energy >= ECONOMY_CONFIG.baseShiftEnergyCost || state.whiteCash < ECONOMY_CONFIG.baseWeeklyLivingCost) {
+      const rng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, 'base_shift'));
+      const baseWage = ECONOMY_CONFIG.wageByEscalafon[state.escalafon] ?? ECONOMY_CONFIG.baseLegalGigPay;
+      const pay = Math.round(baseWage * rollRange(rng, 0.92, 1.08));
+      state.whiteCash += pay;
+      state.energy = clamp(state.energy - ECONOMY_CONFIG.baseShiftEnergyCost, 0, state.maxEnergy);
+      if (state.reputacion < 35) {
+        state.reputacion = clamp(state.reputacion + 1, 0, 35);
+      }
+      state.specialization.magnate = clamp(state.specialization.magnate + 1, 0, 100);
+      addTx({
+        origin: 'empleo_noche',
+        destination: 'caja_blanca',
+        category: 'sueldo',
+        amount: pay,
+        currency: 'white',
+        cause: `Turno base semanal (escalafón ${state.escalafon})`,
+      });
+    } else {
+      headlines.push({
+        id: `hl_shift_tired_${currentWeek}`,
+        week: currentWeek,
+        cityId: state.activeCityId,
+        severity: 'alerta',
+        text: 'No te alcanzó la energía para meter el turno base completo.',
+      });
     }
-    state.specialization.magnate = clamp(state.specialization.magnate + 1, 0, 100);
-    addTx({
-      origin: 'empleo_noche',
-      destination: 'caja_blanca',
-      category: 'sueldo',
-      amount: pay,
-      currency: 'white',
-      cause: `Turno base semanal (escalafón ${state.escalafon})`,
-    });
   }
 
   // Extra gig execution
@@ -317,74 +336,83 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const gig = getExtraGigById(decisions.extraGigId);
     if (
       gig &&
-      state.energy >= gig.energyCost &&
       state.escalafon >= gig.minEscalafon &&
       state.streetTier >= gig.streetTierRequired
     ) {
-      const rng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, `gig_${gig.id}`));
-      const payout = Math.round(rollRange(rng, gig.payout.min, gig.payout.max));
-      state.energy = clamp(state.energy - gig.energyCost, 0, state.maxEnergy);
+      if (state.energy >= gig.energyCost) {
+        const rng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, `gig_${gig.id}`));
+        const payout = Math.round(rollRange(rng, gig.payout.min, gig.payout.max));
+        state.energy = clamp(state.energy - gig.energyCost, 0, state.maxEnergy);
 
-      const isLegal = gig.category === 'legal_hustle';
-      if (isLegal) {
-        state.whiteCash += payout;
-        addTx({
-          origin: gig.title,
-          destination: 'caja_blanca',
-          category: 'rebusque',
-          amount: payout,
-          currency: 'white',
-          cause: `Rebusque legal: ${gig.title}`,
-        });
+        const isLegal = gig.category === 'legal_hustle';
+        if (isLegal) {
+          state.whiteCash += payout;
+          addTx({
+            origin: gig.title,
+            destination: 'caja_blanca',
+            category: 'rebusque',
+            amount: payout,
+            currency: 'white',
+            cause: `Rebusque legal: ${gig.title}`,
+          });
+        } else {
+          state.blackCash += payout;
+          state.specialization.titiritero = clamp(state.specialization.titiritero + 2, 0, 100);
+          addTx({
+            origin: gig.title,
+            destination: 'caja_negra',
+            category: 'rebusque',
+            amount: payout,
+            currency: 'black',
+            cause: `Rebusque en efectivo: ${gig.title}`,
+          });
+        }
+
+        if (gig.streetTierGain > 0) {
+          state.streetTier = clamp(state.streetTier + gig.streetTierGain, 0, 4);
+        }
+        if (gig.deltas.calle) {
+          state.calle = clamp(state.calle + gig.deltas.calle, ECONOMY_CONFIG.recoveryFloorCalleMin, 100);
+        }
+        if (gig.deltas.reputacion) {
+          const repCap = isLegal && gig.deltas.reputacion > 0 ? 42 : 100;
+          if (gig.deltas.reputacion < 0 || state.reputacion < repCap) {
+            state.reputacion = clamp(state.reputacion + gig.deltas.reputacion, 0, repCap);
+          }
+        }
+        if (gig.deltas.hype) {
+          const hypeCap = isLegal && gig.deltas.hype > 0 ? 32 : 100;
+          if (gig.deltas.hype < 0 || state.hype < hypeCap) {
+            state.hype = clamp(state.hype + gig.deltas.hype, 0, hypeCap);
+          }
+        }
+        if (gig.deltas.playerHeat) {
+          state.playerHeat = clamp(state.playerHeat + gig.deltas.playerHeat, 0, 100);
+        }
+
+        if (gig.bustRisk.chance > 0) {
+          const lawyerCut = state.hasLawyer ? 0.65 : 1;
+          if (rng() < gig.bustRisk.chance * lawyerCut) {
+            state.playerHeat = clamp(state.playerHeat + gig.bustRisk.heatSpike, 0, 100);
+            arrestHintTier = gig.bustRisk.prisonTier;
+            extraGigBustTriggered = true;
+            triggerArrest(
+              state,
+              gig.bustRisk.prisonTier,
+              addTx,
+              headlines,
+              `Te engancharon en "${gig.title}"`,
+            );
+          }
+        }
       } else {
-        state.blackCash += payout;
-        state.specialization.titiritero = clamp(state.specialization.titiritero + 2, 0, 100);
-        addTx({
-          origin: gig.title,
-          destination: 'caja_negra',
-          category: 'rebusque',
-          amount: payout,
-          currency: 'black',
-          cause: `Rebusque paralelo: ${gig.title}`,
+        headlines.push({
+          id: `hl_gig_tired_${currentWeek}`,
+          week: currentWeek,
+          cityId: state.activeCityId,
+          severity: 'alerta',
+          text: `Quedaste corto de energía para hacer "${gig.title}".`,
         });
-      }
-
-      if (gig.streetTierGain > 0) {
-        state.streetTier = clamp(state.streetTier + gig.streetTierGain, 0, 4);
-      }
-      if (gig.deltas.calle) {
-        state.calle = clamp(state.calle + gig.deltas.calle, ECONOMY_CONFIG.recoveryFloorCalleMin, 100);
-      }
-      if (gig.deltas.reputacion) {
-        const repCap = isLegal && gig.deltas.reputacion > 0 ? 38 : 100;
-        if (gig.deltas.reputacion < 0 || state.reputacion < repCap) {
-          state.reputacion = clamp(state.reputacion + gig.deltas.reputacion, 0, repCap);
-        }
-      }
-      if (gig.deltas.hype) {
-        const hypeCap = isLegal && gig.deltas.hype > 0 ? 28 : 100;
-        if (gig.deltas.hype < 0 || state.hype < hypeCap) {
-          state.hype = clamp(state.hype + gig.deltas.hype, 0, hypeCap);
-        }
-      }
-      if (gig.deltas.playerHeat) {
-        state.playerHeat = clamp(state.playerHeat + gig.deltas.playerHeat, 0, 100);
-      }
-
-      if (gig.bustRisk.chance > 0) {
-        const lawyerCut = state.hasLawyer ? 0.65 : 1;
-        if (rng() < gig.bustRisk.chance * lawyerCut) {
-          state.playerHeat = clamp(state.playerHeat + gig.bustRisk.heatSpike, 0, 100);
-          arrestHintTier = gig.bustRisk.prisonTier;
-          extraGigBustTriggered = true;
-          triggerArrest(
-            state,
-            gig.bustRisk.prisonTier,
-            addTx,
-            headlines,
-            `Te engancharon en "${gig.title}"`,
-          );
-        }
       }
     }
   }
@@ -415,11 +443,15 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     });
   }
 
-  // Weekly income from bar concessions (balanced model)
+  // Weekly income from bar concessions
   if (state.barConcessions > 0) {
     const rng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, 'bar_concessions'));
     const luck = rollLuckFactor(rng, ECONOMY_CONFIG);
-    const baseNet = estimateConcessionNetProfit(state.reputacion, state.barConcessions);
+    const baseNet = estimateConcessionNetProfit(
+      state.reputacion,
+      state.barConcessions,
+      state.studiesCompleted,
+    );
     const netBar = Math.round(baseNet * luck);
     state.whiteCash += netBar;
     addTx({
@@ -430,6 +462,66 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       currency: 'white',
       cause: `Balance neto de ${state.barConcessions} barra(s) (suerte ${luck.toFixed(2)}x)`,
     });
+  }
+
+  // Unlock a neighborhood sponsor
+  if (decisions.unlockSponsorId && !state.unlockedSponsorIds.includes(decisions.unlockSponsorId)) {
+    const sponsor = SPONSOR_CATALOG.find((s) => s.id === decisions.unlockSponsorId);
+    if (
+      sponsor &&
+      state.whiteCash >= sponsor.unlockCost &&
+      state.calle >= sponsor.minCalle &&
+      state.reputacion >= sponsor.minReputacion &&
+      state.escalafon >= (sponsor.minEscalafon ?? 1)
+    ) {
+      state.whiteCash -= sponsor.unlockCost;
+      state.unlockedSponsorIds.push(sponsor.id);
+      addTx({
+        origin: 'caja_blanca',
+        destination: sponsor.name,
+        category: 'auspicio',
+        amount: -sponsor.unlockCost,
+        currency: 'white',
+        cause: `Acuerdo de auspicio con ${sponsor.name}`,
+      });
+      headlines.push({
+        id: `hl_sponsor_${currentWeek}`,
+        week: currentWeek,
+        cityId: state.activeCityId,
+        severity: 'oportunidad',
+        text: `¡Cerraste auspicio con ${sponsor.name}! (+${sponsor.hypeBonusPct}% Hype y bono en tus fechas).`,
+      });
+    }
+  }
+
+  // Sign a free-agent artist to player's roster
+  if (decisions.signArtistId && !state.signedArtistIds.includes(decisions.signArtistId)) {
+    const artist = state.artists.find((a) => a.id === decisions.signArtistId);
+    if (artist && artist.rosterOwnerId === null && artist.stage !== 'retirado') {
+      const signCost = getArtistSigningCost(artist, state.studiesCompleted);
+      if (state.whiteCash >= signCost) {
+        state.whiteCash -= signCost;
+        state.signedArtistIds.push(artist.id);
+        artist.rosterOwnerId = 'player';
+        state.specialization.titiritero = clamp(state.specialization.titiritero + 6, 0, 100);
+        addTx({
+          origin: 'caja_blanca',
+          destination: artist.name,
+          category: 'compra_activo',
+          amount: -signCost,
+          currency: 'white',
+          cause: `Firma exclusiva de ${artist.name} a tu roster`,
+        });
+        state.careerHistory.push(`Semana ${currentWeek}: Firmaste a ${artist.name} en tu roster.`);
+        headlines.push({
+          id: `hl_sign_${currentWeek}`,
+          week: currentWeek,
+          cityId: state.activeCityId,
+          severity: 'oportunidad',
+          text: `¡Firmaste a ${artist.name}! Descuento fuerte en cachet y regalías semanales.`,
+        });
+      }
+    }
   }
 
   // Purchase an existing venue
@@ -476,8 +568,9 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     if (lot && state.whiteCash >= lot.salePrice) {
       state.whiteCash -= lot.salePrice;
       state.availableLots = state.availableLots.filter((l) => l.id !== lot.id);
+      const newId = lot.id.replace(/^lot_/, 'owned_');
       state.venues.push({
-        id: lot.id.replace(/^lot_/, 'owned_'),
+        id: newId,
         cityId: lot.cityId,
         name: lot.name,
         neighborhood: lot.neighborhood,
@@ -494,7 +587,6 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         preferredGenres: ['cuarteto', 'cumbia'],
         salePrice: Math.round(lot.salePrice * 1.15),
       });
-      const newId = lot.id.replace(/^lot_/, 'owned_');
       state.ownedVenueIds.push(newId);
       if (!state.primaryVenueId) state.primaryVenueId = newId;
       state.specialization.magnate = clamp(state.specialization.magnate + 8, 0, 100);
@@ -548,11 +640,46 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
   }
 
-  // Sabotage or mend relation with NPC owner
-  if (decisions.sabotageOwnerId && state.whiteCash >= ECONOMY_CONFIG.sabotageCost) {
+  // Meaningful Contact Actions
+  if (decisions.inviteOwnerId) {
+    const contact = state.owners.find((o) => o.id === decisions.inviteOwnerId);
+    if (
+      contact &&
+      state.whiteCash >= ECONOMY_CONFIG.contactInviteCost &&
+      state.energy >= ECONOMY_CONFIG.contactInviteEnergyCost
+    ) {
+      state.whiteCash -= ECONOMY_CONFIG.contactInviteCost;
+      state.energy = clamp(state.energy - ECONOMY_CONFIG.contactInviteEnergyCost, 0, state.maxEnergy);
+      contact.playerTrust = clamp(contact.playerTrust + 12, 0, 100);
+      contact.rivalHostility = clamp(contact.rivalHostility - 10, 0, 100);
+      state.calle = clamp(state.calle + 3, 0, 100);
+      addTx({
+        origin: 'caja_blanca',
+        destination: contact.name,
+        category: 'contacto',
+        amount: -ECONOMY_CONFIG.contactInviteCost,
+        currency: 'white',
+        cause: `Fernet y previa con ${contact.name} (+12 Confianza)`,
+      });
+      headlines.push({
+        id: `hl_invite_${currentWeek}`,
+        week: currentWeek,
+        cityId: state.activeCityId,
+        severity: 'info',
+        text: `Compartiste una previa con ${contact.name}. Confianza: ${contact.playerTrust}/100.`,
+      });
+    }
+  }
+
+  if (
+    decisions.sabotageOwnerId &&
+    state.whiteCash >= ECONOMY_CONFIG.sabotageCost &&
+    state.energy >= ECONOMY_CONFIG.sabotageEnergyCost
+  ) {
     const rival = state.owners.find((o) => o.id === decisions.sabotageOwnerId);
     if (rival) {
       state.whiteCash -= ECONOMY_CONFIG.sabotageCost;
+      state.energy = clamp(state.energy - ECONOMY_CONFIG.sabotageEnergyCost, 0, state.maxEnergy);
       rival.rivalHostility = clamp(rival.rivalHostility + 22, 0, 100);
       rival.legalTrouble = clamp(rival.legalTrouble + 14, 0, 100);
       rival.heat = clamp(rival.heat + 12, 0, 100);
@@ -561,124 +688,194 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       addTx({
         origin: 'caja_blanca',
         destination: 'operativo_rival',
-        category: 'legal',
+        category: 'contacto',
         amount: -ECONOMY_CONFIG.sabotageCost,
         currency: 'white',
-        cause: `Sabotaje / denuncia contra ${rival.name}`,
+        cause: `Inspección/apriete contra ${rival.name}`,
       });
     }
   }
 
-  if (decisions.mendRelationOwnerId && state.whiteCash >= ECONOMY_CONFIG.mendRelationCost) {
+  if (
+    decisions.mendRelationOwnerId &&
+    state.whiteCash >= ECONOMY_CONFIG.mendRelationCost &&
+    state.energy >= ECONOMY_CONFIG.mendRelationEnergyCost
+  ) {
     const rival = state.owners.find((o) => o.id === decisions.mendRelationOwnerId);
     if (rival) {
       state.whiteCash -= ECONOMY_CONFIG.mendRelationCost;
+      state.energy = clamp(state.energy - ECONOMY_CONFIG.mendRelationEnergyCost, 0, state.maxEnergy);
       rival.rivalHostility = clamp(rival.rivalHostility - 20, 0, 100);
       rival.playerTrust = clamp(rival.playerTrust + 14, 0, 100);
       state.rightHandLoyalty = clamp(state.rightHandLoyalty + 4, 0, 100);
       addTx({
         origin: 'caja_blanca',
         destination: rival.name,
-        category: 'legal',
+        category: 'contacto',
         amount: -ECONOMY_CONFIG.mendRelationCost,
         currency: 'white',
-        cause: `Acuerdo de convivencia con ${rival.name}`,
+        cause: `Tregua formal con ${rival.name}`,
       });
     }
   }
 
-  // Produce a show (separate convocatoria vs rentabilidad)
+  // Produce 1..N shows per week (scaled by escalafon & admin career)
+  const rawBookings: ShowBookingDecision[] = [];
+  if (Array.isArray(decisions.showBookings) && decisions.showBookings.length > 0) {
+    rawBookings.push(...decisions.showBookings);
+  } else if (decisions.showBooking) {
+    rawBookings.push(decisions.showBooking);
+  }
+  const maxShows = getMaxWeeklyShows(state.escalafon, state.studiesCompleted);
+  const bookingsToRun = rawBookings.slice(0, maxShows);
+  const bookedArtistIds = new Set<string>();
+  const showReports: ShowReport[] = [];
   let lastMainVenueLuck: number | null = null;
-  if (decisions.showBooking && state.energy >= 20) {
-    const venue = state.venues.find((v) => v.id === decisions.showBooking?.venueId);
-    const artist = state.artists.find((a) => a.id === decisions.showBooking?.artistId);
+
+  bookingsToRun.forEach((booking, idx) => {
+    const venue = state.venues.find((v) => v.id === booking.venueId);
+    const artist = state.artists.find((a) => a.id === booking.artistId);
     const city = venue ? getCityById(venue.cityId) : undefined;
-    if (venue && artist && city) {
-      const check = canBookShow(state, venue, artist);
-      if (!check.ok) {
-        headlines.push({
-          id: `hl_show_blocked_${currentWeek}`,
-          week: currentWeek,
-          cityId: city.id,
-          severity: 'alerta',
-          text: `No se pudo cerrar la fecha en ${venue.name}: ${check.reason ?? 'requisitos no cumplidos'}`,
-        });
-      } else {
-        const report = resolveShow({
-          rngSeed: state.rngSeed,
-          week: currentWeek,
-          season: state.season,
-          city,
-          venue,
-          artist,
-          playerHype: state.hype,
-          playerReputation: state.reputacion,
-          isOwnedByPlayer: state.ownedVenueIds.includes(venue.id),
-          ticketPriceFactor: decisions.showBooking.ticketPriceFactor,
-        });
+    if (!venue || !artist || !city) return;
 
-      state.energy = clamp(state.energy - 20, 0, state.maxEnergy);
-      state.whiteCash += report.ticketRevenue + report.barRevenue;
-      const costs = report.rentCost + report.securityCost + report.artistCachet;
-      state.whiteCash -= costs;
-      venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
-      state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2), 0, 100);
-      state.reputacion = clamp(state.reputacion + (report.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
-      state.specialization.idolo = clamp(
-        state.specialization.idolo + (report.occupancyRate >= 0.7 ? 5 : 2),
-        0,
-        100,
-      );
-      state.lastShowReport = report;
+    if (state.energy < ECONOMY_CONFIG.showEnergyCost) {
+      headlines.push({
+        id: `hl_show_tired_${currentWeek}_${idx}`,
+        week: currentWeek,
+        cityId: city.id,
+        severity: 'alerta',
+        text: `No te dio la energía para producir la fecha en ${venue.name}.`,
+      });
+      return;
+    }
 
-      if (venue.id === state.primaryVenueId || (!state.primaryVenueId && report.attendance > 0)) {
-        lastMainVenueLuck = report.luckFactor;
-      }
+    const check = canBookShow(state, venue, artist);
+    if (!check.ok) {
+      headlines.push({
+        id: `hl_show_blocked_${currentWeek}_${idx}`,
+        week: currentWeek,
+        cityId: city.id,
+        severity: 'alerta',
+        text: `No se pudo cerrar la fecha en ${venue.name}: ${check.reason ?? 'requisitos no cumplidos'}`,
+      });
+      return;
+    }
 
+    const isOwned = state.ownedVenueIds.includes(venue.id);
+    const owner = !isOwned ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
+    const isSignedArtist = state.signedArtistIds.includes(artist.id);
+    const sponsor =
+      idx === 0 && decisions.sponsorId && state.unlockedSponsorIds.includes(decisions.sponsorId)
+        ? SPONSOR_CATALOG.find((s) => s.id === decisions.sponsorId) ?? null
+        : null;
+    const isExhausted = state.energy < 20;
+
+    const report = resolveShow({
+      rngSeed: state.rngSeed,
+      week: currentWeek,
+      season: state.season,
+      city,
+      venue,
+      artist,
+      playerHype: state.hype,
+      playerReputation: state.reputacion,
+      isOwnedByPlayer: isOwned,
+      ticketPriceFactor: booking.ticketPriceFactor,
+      isSignedArtist,
+      ownerTrust: owner?.playerTrust ?? 0,
+      studiesCompleted: state.studiesCompleted,
+      sponsor,
+      isExhausted,
+    });
+
+    bookedArtistIds.add(artist.id);
+    state.energy = clamp(state.energy - ECONOMY_CONFIG.showEnergyCost, 0, state.maxEnergy);
+    state.whiteCash += report.ticketRevenue + report.barRevenue + (report.sponsorBonus ?? 0);
+    const costs = report.rentCost + report.securityCost + report.artistCachet;
+    state.whiteCash -= costs;
+    venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
+    state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2), 0, 100);
+    state.reputacion = clamp(state.reputacion + (report.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
+    state.specialization.idolo = clamp(
+      state.specialization.idolo + (report.occupancyRate >= 0.7 ? 5 : 2),
+      0,
+      100,
+    );
+    state.lastShowReport = report;
+    showReports.push(report);
+
+    if (venue.id === state.primaryVenueId || (!state.primaryVenueId && report.attendance > 0)) {
+      lastMainVenueLuck = report.luckFactor;
+    }
+
+    addTx({
+      origin: `taquilla_${venue.name}`,
+      destination: 'caja_blanca',
+      category: 'show_taquilla',
+      amount: report.ticketRevenue,
+      currency: 'white',
+      cause: `${artist.name} en ${venue.name} (${report.attendance}/${report.capacity})`,
+    });
+    addTx({
+      origin: `barra_${venue.name}`,
+      destination: 'caja_blanca',
+      category: 'show_barra',
+      amount: report.barRevenue,
+      currency: 'white',
+      cause: `Consumo en barra (${Math.round(report.occupancyRate * 100)}% ocup.)`,
+    });
+    if (report.sponsorBonus && report.sponsorName) {
       addTx({
-        origin: `taquilla_${venue.name}`,
+        origin: report.sponsorName,
         destination: 'caja_blanca',
-        category: 'show_taquilla',
-        amount: report.ticketRevenue,
+        category: 'auspicio',
+        amount: report.sponsorBonus,
         currency: 'white',
-        cause: `${artist.name} en ${venue.name} (${report.attendance}/${report.capacity})`,
+        cause: `Auspicio de ${report.sponsorName}`,
       });
-      addTx({
-        origin: `barra_${venue.name}`,
-        destination: 'caja_blanca',
-        category: 'show_barra',
-        amount: report.barRevenue,
-        currency: 'white',
-        cause: `Consumo en barra (${report.occupancyRate * 100 >= 1 ? Math.round(report.occupancyRate * 100) : 0}% ocup.)`,
-      });
-      addTx({
-        origin: 'caja_blanca',
-        destination: 'produccion_show',
-        category: 'show_costos',
-        amount: -costs,
-        currency: 'white',
-        cause: `Alquiler + seguridad + cachet de ${artist.name}`,
-      });
+    }
+    addTx({
+      origin: 'caja_blanca',
+      destination: 'produccion_show',
+      category: 'show_costos',
+      amount: -costs,
+      currency: 'white',
+      cause: `Alquiler + seguridad + cachet de ${artist.name}`,
+    });
 
-        headlines.push({
-          id: `hl_show_${currentWeek}`,
-          week: currentWeek,
-          cityId: city.id,
-          severity: report.netProfit >= 0 ? 'oportunidad' : 'alerta',
-          text: `Fecha en ${venue.name}: ${report.attendance}/${report.capacity} personas, balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
-        });
-      }
+    headlines.push({
+      id: `hl_show_${currentWeek}_${idx}`,
+      week: currentWeek,
+      cityId: city.id,
+      severity: report.netProfit >= 0 ? 'oportunidad' : 'alerta',
+      text: `Fecha en ${venue.name}: ${report.attendance}/${report.capacity} pers., balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
+    });
+  });
+  state.lastWeekShowReports = showReports;
+
+  // Passive royalties from signed artists NOT booked by player this week
+  for (const artistId of state.signedArtistIds) {
+    if (bookedArtistIds.has(artistId)) continue;
+    const artist = state.artists.find((a) => a.id === artistId);
+    if (!artist || artist.stage === 'retirado') continue;
+    const royalty = Math.round(artist.cachet * 0.12);
+    if (royalty > 0) {
+      state.whiteCash += royalty;
+      addTx({
+        origin: artist.name,
+        destination: 'caja_blanca',
+        category: 'regalias',
+        amount: royalty,
+        currency: 'white',
+        cause: `Regalías de circuito de ${artist.name}`,
+      });
     }
   }
 
-  // Study enrollment & weekly progress
-  if (
-    decisions.enrollStudyId &&
-    !state.activeStudyId &&
-    !state.studiesCompleted.includes(decisions.enrollStudyId)
-  ) {
+  // Study enrollment & weekly progress (consumes real weekly energy!)
+  if (decisions.enrollStudyId) {
     const course = STUDY_CATALOG.find((c) => c.id === decisions.enrollStudyId);
-    if (course && state.whiteCash >= course.cost) {
+    if (course && canEnrollStudy(course, state).ok) {
       state.whiteCash -= course.cost;
       state.activeStudyId = course.id;
       state.activeStudyWeeksLeft = course.weeks;
@@ -688,49 +885,61 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         category: 'estudio',
         amount: -course.cost,
         currency: 'white',
-        cause: `Inscripción: ${course.title}`,
+        cause: `Inscripción: ${course.title} (${course.weeks} sem.)`,
       });
     }
   }
 
   if (state.activeStudyId && state.activeStudyWeeksLeft > 0) {
-    state.activeStudyWeeksLeft -= 1;
-    if (state.activeStudyWeeksLeft === 0) {
-      const course = STUDY_CATALOG.find((c) => c.id === state.activeStudyId);
-      if (course) {
-        state.studiesCompleted.push(course.id);
-        state.reputacion = clamp(state.reputacion + (course.effects.reputacion ?? 0), 0, 100);
-        state.calle = clamp(state.calle + (course.effects.calle ?? 0), 0, 100);
-        state.hype = clamp(state.hype + (course.effects.hype ?? 0), 0, 100);
-        state.specialization.magnate = clamp(
-          state.specialization.magnate + (course.effects.magnate ?? 0),
-          0,
-          100,
-        );
-        state.specialization.idolo = clamp(
-          state.specialization.idolo + (course.effects.idolo ?? 0),
-          0,
-          100,
-        );
-        state.specialization.titiritero = clamp(
-          state.specialization.titiritero + (course.effects.titiritero ?? 0),
-          0,
-          100,
-        );
-        state.careerHistory.push(`Semana ${currentWeek}: Completaste "${course.title}".`);
-        headlines.push({
-          id: `hl_study_${currentWeek}`,
-          week: currentWeek,
-          cityId: state.activeCityId,
-          severity: 'oportunidad',
-          text: `Terminaste la formación "${course.title}".`,
-        });
+    const course = STUDY_CATALOG.find((c) => c.id === state.activeStudyId);
+    const studyEnergy = course?.weeklyEnergyCost ?? 10;
+    if (state.energy >= studyEnergy) {
+      state.energy = clamp(state.energy - studyEnergy, 0, state.maxEnergy);
+      state.activeStudyWeeksLeft -= 1;
+      if (state.activeStudyWeeksLeft === 0) {
+        if (course) {
+          state.studiesCompleted.push(course.id);
+          state.reputacion = clamp(state.reputacion + (course.effects.reputacion ?? 0), 0, 100);
+          state.calle = clamp(state.calle + (course.effects.calle ?? 0), 0, 100);
+          state.hype = clamp(state.hype + (course.effects.hype ?? 0), 0, 100);
+          state.specialization.magnate = clamp(
+            state.specialization.magnate + (course.effects.magnate ?? 0),
+            0,
+            100,
+          );
+          state.specialization.idolo = clamp(
+            state.specialization.idolo + (course.effects.idolo ?? 0),
+            0,
+            100,
+          );
+          state.specialization.titiritero = clamp(
+            state.specialization.titiritero + (course.effects.titiritero ?? 0),
+            0,
+            100,
+          );
+          state.careerHistory.push(`Semana ${currentWeek}: Completaste "${course.title}".`);
+          headlines.push({
+            id: `hl_study_${currentWeek}`,
+            week: currentWeek,
+            cityId: state.activeCityId,
+            severity: 'oportunidad',
+            text: `¡Terminaste "${course.title}"! Beneficio: ${course.perkSummary}.`,
+          });
+        }
+        state.activeStudyId = null;
       }
-      state.activeStudyId = null;
+    } else if (course) {
+      headlines.push({
+        id: `hl_study_pause_${currentWeek}`,
+        week: currentWeek,
+        cityId: state.activeCityId,
+        severity: 'alerta',
+        text: `No te dio la energía para cursar "${course.title}" esta semana (se pausa sin perder avance).`,
+      });
     }
   }
 
-  // Retainers & living expenses
+  // Retainers
   if (state.hasLawyer) {
     state.whiteCash -= ECONOMY_CONFIG.lawyerWeeklyRetainer;
     state.playerHeat = Math.max(0, state.playerHeat - 3);
@@ -768,30 +977,58 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     });
   }
 
-  state.whiteCash -= ECONOMY_CONFIG.baseWeeklyLivingCost;
-  addTx({
-    origin: 'caja_blanca',
-    destination: 'gastos_personales',
-    category: 'vida',
-    amount: -ECONOMY_CONFIG.baseWeeklyLivingCost,
-    currency: 'white',
-    cause: 'Costo de vida semanal',
-  });
+  // Living expenses: paid from blackCash first when available (no absurd laundering needed for groceries!)
+  const livingCost = ECONOMY_CONFIG.baseWeeklyLivingCost;
+  if (state.blackCash > 0) {
+    const fromBlack = Math.min(state.blackCash, livingCost);
+    const fromWhite = livingCost - fromBlack;
+    state.blackCash -= fromBlack;
+    state.whiteCash -= fromWhite;
+    addTx({
+      origin: 'caja_negra',
+      destination: 'gastos_personales',
+      category: 'vida',
+      amount: -fromBlack,
+      currency: 'black',
+      cause: 'Gastos diarios cubiertos en efectivo',
+    });
+    if (fromWhite > 0) {
+      addTx({
+        origin: 'caja_blanca',
+        destination: 'gastos_personales',
+        category: 'vida',
+        amount: -fromWhite,
+        currency: 'white',
+        cause: 'Resto costo de vida semanal',
+      });
+    }
+  } else {
+    state.whiteCash -= livingCost;
+    addTx({
+      origin: 'caja_blanca',
+      destination: 'gastos_personales',
+      category: 'vida',
+      amount: -livingCost,
+      currency: 'white',
+      cause: 'Costo de vida semanal',
+    });
+  }
 
   if (state.debt > 0) {
     const interest = Math.round(state.debt * ECONOMY_CONFIG.weeklyDebtInterestRate);
     state.debt += interest;
   }
 
-  // Natural heat & hype decay (playerHeat and venueHeat strictly separate)
-  if (!decisions.showBooking && state.hype > 10) {
+  // Natural heat & hype decay
+  if (showReports.length === 0 && state.hype > 10) {
     state.hype = Math.max(10, state.hype - 2);
   }
   if (!decisions.extraGigId || getExtraGigById(decisions.extraGigId)?.category === 'legal_hustle') {
     state.playerHeat = Math.max(0, state.playerHeat - ECONOMY_CONFIG.playerHeatDecayPerWeek);
   }
+  const bookedVenueIds = new Set(showReports.map((r) => r.venueId));
   for (const venue of state.venues) {
-    if (venue.id !== decisions.showBooking?.venueId && venue.heat > 0) {
+    if (!bookedVenueIds.has(venue.id) && venue.heat > 0) {
       venue.heat = Math.max(0, venue.heat - ECONOMY_CONFIG.venueHeatDecayPerWeek);
     }
   }
@@ -818,7 +1055,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       week: currentWeek,
       cityId: state.activeCityId,
       severity: 'oportunidad',
-      text: `¡Ascendiste al Escalafón ${newEscalafon}! Nuevos contratos y mayor caja disponible.`,
+      text: `¡Ascendiste al Escalafón ${newEscalafon}! Nuevos locales, misiones y hasta ${getMaxWeeklyShows(newEscalafon, state.studiesCompleted)} fecha(s) por semana.`,
     });
   }
 
@@ -835,6 +1072,14 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       }
     }
   }
+
+  // End-of-week persistent energy recovery
+  const recovery = decisions.restThisWeek
+    ? ECONOMY_CONFIG.restEnergyRecovery
+    : state.energy < 20
+      ? ECONOMY_CONFIG.exhaustedEnergyRecovery
+      : ECONOMY_CONFIG.weeklyNaturalEnergyRecovery;
+  state.energy = clamp(state.energy + recovery, 0, state.maxEnergy);
 
   // World Engine tick & digest curation
   state.weeklyDigest = runWorldEngineTick(state, headlines);
@@ -859,7 +1104,6 @@ export function resolveEventChoice(inputState: GameState, optionId: string): Gam
     return state;
   }
 
-  // Check requirement
   if (option.requisito) {
     const r = option.requisito;
     if (typeof r.calle === 'number' && state.calle < r.calle) return state;

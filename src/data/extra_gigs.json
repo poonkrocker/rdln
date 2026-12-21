@@ -1,8 +1,8 @@
 {
   "meta": {
-    "version": "2.0",
+    "version": "3.0",
     "currency": "ARS",
-    "notes": "Las reglas de allanamiento, fianza, prisión y embargo viven canónicamente en src/engine/economyConfig.ts. streetTier aplica a la escalera paralela de sustancias (0-4)."
+    "notes": "16 extra gigs escalados de Esc. 1 a Esc. 7. Las reglas de allanamiento, fianza, prisión y embargo viven canónicamente en src/engine/economyConfig.ts."
   },
   "gigs": [
     {
@@ -13,9 +13,9 @@
       "minEscalafon": 1,
       "isTrapGig": false,
       "title": "Volanteo y listas en la peatonal",
-      "description": "Repartir pulseras y cerrar mesas en mano. Paga poco pero te mantiene en pie sin riesgo legal.",
-      "energyCost": 12,
-      "payout": { "min": 42000, "max": 68000 },
+      "description": "Repartir pulseras y cerrar mesas en mano. Piso seguro sin riesgo legal.",
+      "energyCost": 15,
+      "payout": { "min": 45000, "max": 72000 },
       "deltas": { "reputacion": 2, "hype": 2, "playerHeat": -2 },
       "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
     },
@@ -27,10 +27,66 @@
       "minEscalafon": 1,
       "isTrapGig": false,
       "title": "Carga y desarme de sonido",
-      "description": "Doble turno bajando cajas acústicas y tirando cables antes de apertura. Piso seguro para recuperarse.",
-      "energyCost": 18,
-      "payout": { "min": 60000, "max": 90000 },
+      "description": "Doble turno bajando cajas acústicas y tirando cables antes de apertura.",
+      "energyCost": 20,
+      "payout": { "min": 65000, "max": 98000 },
       "deltas": { "reputacion": 3, "calle": 2, "playerHeat": -1 },
+      "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
+    },
+    {
+      "id": "gig_legal_sesion_musica",
+      "category": "legal_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 2,
+      "isTrapGig": false,
+      "title": "Pasar música o tocar en previa",
+      "description": "Cubrir una hora de consola o teclado en un bar de barrio. Suma oficio y hype.",
+      "energyCost": 20,
+      "payout": { "min": 95000, "max": 165000 },
+      "deltas": { "reputacion": 4, "hype": 4, "playerHeat": -2 },
+      "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
+    },
+    {
+      "id": "gig_legal_privada_vip",
+      "category": "legal_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 3,
+      "isTrapGig": false,
+      "title": "Producir cumple o fiesta privada",
+      "description": "Te contratan para armar sonido, barra chica y DJ en una casa de zona norte.",
+      "energyCost": 25,
+      "payout": { "min": 210000, "max": 340000 },
+      "deltas": { "reputacion": 4, "hype": 3 },
+      "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
+    },
+    {
+      "id": "gig_legal_asesoria_interior",
+      "category": "legal_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 5,
+      "isTrapGig": false,
+      "title": "Asesorar boliche del interior",
+      "description": "Viajar una tarde para ordenar stock, grilla de bandas y pauta en redes.",
+      "energyCost": 25,
+      "payout": { "min": 420000, "max": 680000 },
+      "deltas": { "reputacion": 5, "calle": 3 },
+      "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
+    },
+    {
+      "id": "gig_legal_gira_provincial",
+      "category": "legal_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 7,
+      "isTrapGig": false,
+      "title": "Armar mini-gira provincial",
+      "description": "Cerrar paquete de 3 fechas en pueblos con comisión de producción ejecutiva.",
+      "energyCost": 30,
+      "payout": { "min": 720000, "max": 1150000 },
+      "deltas": { "reputacion": 6, "hype": 6 },
       "bustRisk": { "chance": 0, "heatSpike": 0, "prisonTier": 1 }
     },
     {
@@ -42,10 +98,10 @@
       "isTrapGig": false,
       "title": "Reventa de pulseras VIP",
       "description": "Separar una tanda de accesos preferenciales y moverlas afuera de la boletería.",
-      "energyCost": 14,
-      "payout": { "min": 75000, "max": 125000 },
+      "energyCost": 18,
+      "payout": { "min": 90000, "max": 150000 },
       "deltas": { "calle": 4, "reputacion": -2, "playerHeat": 6 },
-      "bustRisk": { "chance": 0.06, "heatSpike": 10, "prisonTier": 1 }
+      "bustRisk": { "chance": 0.05, "heatSpike": 10, "prisonTier": 1 }
     },
     {
       "id": "gig_border_barra_previa",
@@ -56,10 +112,38 @@
       "isTrapGig": false,
       "title": "Barra paralela en previa",
       "description": "Montar una conservadora clandestina a dos cuadras del baile antes de la medianoche.",
-      "energyCost": 16,
-      "payout": { "min": 120000, "max": 195000 },
-      "deltas": { "calle": 5, "reputacion": -3, "playerHeat": 9 },
-      "bustRisk": { "chance": 0.09, "heatSpike": 12, "prisonTier": 1 }
+      "energyCost": 20,
+      "payout": { "min": 170000, "max": 270000 },
+      "deltas": { "calle": 5, "reputacion": -2, "playerHeat": 8 },
+      "bustRisk": { "chance": 0.08, "heatSpike": 12, "prisonTier": 1 }
+    },
+    {
+      "id": "gig_border_quinta_clandestina",
+      "category": "border_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 4,
+      "isTrapGig": false,
+      "title": "Fiesta en quinta sin habilitación",
+      "description": "Alquilar una quinta afuera de la ciudad por una noche y cobrar todo en efectivo.",
+      "energyCost": 25,
+      "payout": { "min": 380000, "max": 620000 },
+      "deltas": { "calle": 6, "hype": 5, "reputacion": -4, "playerHeat": 12 },
+      "bustRisk": { "chance": 0.12, "heatSpike": 16, "prisonTier": 2 }
+    },
+    {
+      "id": "gig_border_reventa_mayorista",
+      "category": "border_hustle",
+      "streetTierRequired": 0,
+      "streetTierGain": 0,
+      "minEscalafon": 6,
+      "isTrapGig": false,
+      "title": "Cupo mayorista de entradas",
+      "description": "Desviar una tanda grande de tickets para festivales y colocarla por redes.",
+      "energyCost": 25,
+      "payout": { "min": 580000, "max": 950000 },
+      "deltas": { "calle": 6, "reputacion": -5, "playerHeat": 10 },
+      "bustRisk": { "chance": 0.1, "heatSpike": 14, "prisonTier": 2 }
     },
     {
       "id": "gig_sub_t1_bano",
@@ -69,11 +153,11 @@
       "minEscalafon": 1,
       "isTrapGig": false,
       "title": "Pasamanos en el baño",
-      "description": "Mover sobres chicos entre la barra y el fondo durante el pico del baile.",
-      "energyCost": 15,
-      "payout": { "min": 55000, "max": 95000 },
-      "deltas": { "calle": 4, "reputacion": -4, "playerHeat": 12 },
-      "bustRisk": { "chance": 0.12, "heatSpike": 20, "prisonTier": 1 }
+      "description": "Mover sobres chicos entre la barra y el fondo durante el pico del baile. Efectivo rápido en mano.",
+      "energyCost": 20,
+      "payout": { "min": 120000, "max": 210000 },
+      "deltas": { "calle": 5, "reputacion": -3, "playerHeat": 12 },
+      "bustRisk": { "chance": 0.1, "heatSpike": 18, "prisonTier": 1 }
     },
     {
       "id": "gig_sub_t2_guardarropa",
@@ -84,10 +168,10 @@
       "isTrapGig": false,
       "title": "Base en el guardarropa",
       "description": "Coordinar entregas discretas usando tickets numerados en fechas con lleno total.",
-      "energyCost": 18,
-      "payout": { "min": 140000, "max": 240000 },
-      "deltas": { "calle": 6, "reputacion": -6, "playerHeat": 16 },
-      "bustRisk": { "chance": 0.17, "heatSpike": 22, "prisonTier": 2 }
+      "energyCost": 25,
+      "payout": { "min": 280000, "max": 460000 },
+      "deltas": { "calle": 7, "reputacion": -5, "playerHeat": 16 },
+      "bustRisk": { "chance": 0.15, "heatSpike": 22, "prisonTier": 2 }
     },
     {
       "id": "gig_sub_t3_remis_nocturno",
@@ -98,10 +182,10 @@
       "isTrapGig": false,
       "title": "Red de remises VIP",
       "description": "Surtir privados y post-bailes con logística propia entre varios barrios.",
-      "energyCost": 22,
-      "payout": { "min": 290000, "max": 480000 },
-      "deltas": { "calle": 8, "reputacion": -8, "playerHeat": 21 },
-      "bustRisk": { "chance": 0.22, "heatSpike": 26, "prisonTier": 3 }
+      "energyCost": 25,
+      "payout": { "min": 620000, "max": 980000 },
+      "deltas": { "calle": 9, "reputacion": -7, "playerHeat": 21 },
+      "bustRisk": { "chance": 0.2, "heatSpike": 25, "prisonTier": 3 }
     },
     {
       "id": "gig_sub_t4_distribucion",
@@ -111,11 +195,11 @@
       "minEscalafon": 4,
       "isTrapGig": false,
       "title": "Coordinar corredor de ruta",
-      "description": "Alta caja en negro entre dos plazas del circuito. Un paso en falso y cae causa pesada.",
-      "energyCost": 26,
-      "payout": { "min": 580000, "max": 920000 },
-      "deltas": { "calle": 12, "reputacion": -12, "playerHeat": 28 },
-      "bustRisk": { "chance": 0.28, "heatSpike": 30, "prisonTier": 4 }
+      "description": "Caja pesada en efectivo entre dos plazas del circuito. Un error y cae causa grande.",
+      "energyCost": 30,
+      "payout": { "min": 1350000, "max": 2100000 },
+      "deltas": { "calle": 12, "reputacion": -10, "playerHeat": 28 },
+      "bustRisk": { "chance": 0.26, "heatSpike": 30, "prisonTier": 4 }
     },
     {
       "id": "gig_sabotage_corte_luz",
@@ -127,8 +211,8 @@
       "title": "Operativo de bajón y denuncia",
       "description": "Pincharle la previa a la competencia con una llamada anónima y un fusible menos.",
       "energyCost": 20,
-      "payout": { "min": 110000, "max": 180000 },
-      "deltas": { "calle": 7, "reputacion": -5, "playerHeat": 14 },
+      "payout": { "min": 160000, "max": 260000 },
+      "deltas": { "calle": 7, "reputacion": -4, "playerHeat": 14 },
       "bustRisk": { "chance": 0.14, "heatSpike": 18, "prisonTier": 2 }
     },
     {
@@ -140,7 +224,7 @@
       "isTrapGig": true,
       "title": "Manotear celulares en el pogo",
       "description": "Meter mano en el amontonamiento. Poco retorno y escrache seguro.",
-      "energyCost": 16,
+      "energyCost": 18,
       "payout": { "min": 8000, "max": 22000 },
       "deltas": { "reputacion": -26, "calle": -12, "playerHeat": 25 },
       "bustRisk": { "chance": 0.35, "heatSpike": 25, "prisonTier": 1 }

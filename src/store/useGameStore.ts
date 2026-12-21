@@ -19,6 +19,7 @@ import { tycoonStorageAdapter } from './storageAdapter';
 export interface StagedDecisions extends WeeklyDecisions {
   workBaseShift: boolean;
   restThisWeek: boolean;
+  showBookings: NonNullable<WeeklyDecisions['showBookings']>;
 }
 
 export interface WeekSummary {
@@ -27,10 +28,12 @@ export interface WeekSummary {
   whiteDelta: number;
   blackDelta: number;
   heatDelta: number;
+  energyAfter: number;
   escalafonUp: boolean;
   newEscalafon: number;
   arrested: boolean;
   showReport: ShowReport | null;
+  showReports: ShowReport[];
   headlines: WeeklyHeadline[];
 }
 
@@ -39,6 +42,10 @@ const DEFAULT_STAGED: StagedDecisions = {
   restThisWeek: false,
   extraGigId: null,
   showBooking: null,
+  showBookings: [],
+  sponsorId: null,
+  signArtistId: null,
+  unlockSponsorId: null,
   buyBarConcession: false,
   purchaseVenueId: null,
   purchaseLotId: null,
@@ -52,6 +59,7 @@ const DEFAULT_STAGED: StagedDecisions = {
   travelToCityId: null,
   ambushResponse: 'ignore',
   launderAmount: 0,
+  inviteOwnerId: null,
   sabotageOwnerId: null,
   mendRelationOwnerId: null,
   payBail: false,
@@ -67,14 +75,6 @@ interface GameStoreState {
   advanceWeek: (override?: Partial<WeeklyDecisions>) => void;
   chooseEventOption: (optionId: string) => void;
   resolveAmbush: (response: AmbushResponse) => void;
-  quickBuyConcession: () => void;
-  quickBuyVenue: (venueId: string) => void;
-  quickBuyLot: (lotId: string) => void;
-  quickInvestPermit: (venueId: string) => void;
-  quickTravelToCity: (cityId: CityId) => void;
-  quickStartStudy: (studyId: string) => void;
-  quickSabotageOwner: (ownerId: string) => void;
-  quickMendOwner: (ownerId: string) => void;
   resetGame: (seed?: number, cityId?: CityId) => void;
 }
 
@@ -101,6 +101,7 @@ export const useGameStore = create<GameStoreState>()(
         const { game, staged } = get();
         const merged: WeeklyDecisions = { ...staged, ...override };
         const nextGame = resolveWeek(game, merged);
+        const weekShows = nextGame.lastWeekShowReports ?? [];
 
         const summary: WeekSummary = {
           previousWeek: game.week,
@@ -108,13 +109,12 @@ export const useGameStore = create<GameStoreState>()(
           whiteDelta: nextGame.whiteCash - game.whiteCash,
           blackDelta: nextGame.blackCash - game.blackCash,
           heatDelta: nextGame.playerHeat - game.playerHeat,
+          energyAfter: nextGame.energy,
           escalafonUp: nextGame.escalafon > game.escalafon,
           newEscalafon: nextGame.escalafon,
           arrested: nextGame.timesArrested > game.timesArrested,
-          showReport:
-            nextGame.lastShowReport && nextGame.lastShowReport.week === game.week
-              ? nextGame.lastShowReport
-              : null,
+          showReport: weekShows[weekShows.length - 1] ?? null,
+          showReports: weekShows,
           headlines: nextGame.weeklyDigest.slice(0, 4),
         };
 
@@ -124,6 +124,7 @@ export const useGameStore = create<GameStoreState>()(
           staged: {
             ...DEFAULT_STAGED,
             workBaseShift: nextGame.prisonWeeksRemaining === 0,
+            restThisWeek: nextGame.prisonWeeksRemaining === 0 && nextGame.energy < 30,
           },
         });
       },
@@ -145,85 +146,6 @@ export const useGameStore = create<GameStoreState>()(
           game: nextGame,
           lastWeekSummary: null,
           staged: { ...DEFAULT_STAGED },
-        });
-      },
-
-      quickBuyConcession: () => {
-        const { staged } = get();
-        set({ staged: { ...staged, buyBarConcession: !staged.buyBarConcession } });
-      },
-
-      quickBuyVenue: (venueId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            purchaseVenueId: staged.purchaseVenueId === venueId ? null : venueId,
-            purchaseLotId: null,
-          },
-        });
-      },
-
-      quickBuyLot: (lotId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            purchaseLotId: staged.purchaseLotId === lotId ? null : lotId,
-            purchaseVenueId: null,
-          },
-        });
-      },
-
-      quickInvestPermit: (venueId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            investPermitLotId: staged.investPermitLotId === venueId ? null : venueId,
-          },
-        });
-      },
-
-      quickTravelToCity: (cityId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            travelToCityId: staged.travelToCityId === cityId ? null : cityId,
-          },
-        });
-      },
-
-      quickStartStudy: (studyId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            enrollStudyId: staged.enrollStudyId === studyId ? null : studyId,
-          },
-        });
-      },
-
-      quickSabotageOwner: (ownerId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            sabotageOwnerId: staged.sabotageOwnerId === ownerId ? null : ownerId,
-            mendRelationOwnerId: null,
-          },
-        });
-      },
-
-      quickMendOwner: (ownerId) => {
-        const { staged } = get();
-        set({
-          staged: {
-            ...staged,
-            mendRelationOwnerId: staged.mendRelationOwnerId === ownerId ? null : ownerId,
-            sabotageOwnerId: null,
-          },
         });
       },
 

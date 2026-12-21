@@ -58,7 +58,7 @@ describe('Static data integrity', () => {
         'negative_trap',
       ]),
     );
-    expect(gigs.length).toBe(10);
+    expect(gigs.length).toBe(16);
   });
 
   it('contains 12 artists covering all 7 genres', () => {
