@@ -1,0 +1,142 @@
+[
+  {
+    "id": "art_cba_los_de_la_cuadra",
+    "name": "Los de la Cuadra",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "drawPower": 44,
+    "cachet": 190000,
+    "stage": "emergente",
+    "weeksInStage": 3,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_cba_la_banda_del_tunga",
+    "name": "La Banda del Tunga",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "cumbia",
+    "drawPower": 78,
+    "cachet": 680000,
+    "stage": "pico",
+    "weeksInStage": 5,
+    "rosterOwnerId": "owner_cba_ruiz"
+  },
+  {
+    "id": "art_cba_el_rey_de_alberdi",
+    "name": "Ramiro & La Furia",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "drawPower": 94,
+    "cachet": 1950000,
+    "stage": "pico",
+    "weeksInStage": 9,
+    "rosterOwnerId": "owner_cba_sindicato"
+  },
+  {
+    "id": "art_cba_dj_guemes",
+    "name": "DJ Pato Güemes",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cachengue",
+    "secondaryGenre": "rock_indie",
+    "drawPower": 56,
+    "cachet": 320000,
+    "stage": "meseta",
+    "weeksInStage": 6,
+    "rosterOwnerId": "owner_cba_valdez"
+  },
+  {
+    "id": "art_tuc_cumbia_jardin",
+    "name": "Los del Jardín",
+    "homeCityId": "tucuman",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "cuarteto",
+    "drawPower": 72,
+    "cachet": 540000,
+    "stage": "pico",
+    "weeksInStage": 4,
+    "rosterOwnerId": "owner_tuc_salazar"
+  },
+  {
+    "id": "art_tuc_mili_cachengue",
+    "name": "Mili B & Crew",
+    "homeCityId": "tucuman",
+    "primaryGenre": "cachengue",
+    "secondaryGenre": "cumbia",
+    "drawPower": 48,
+    "cachet": 220000,
+    "stage": "emergente",
+    "weeksInStage": 2,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_sgo_los_guaracheros",
+    "name": "Los Reyes del Dulce",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "guaracha",
+    "secondaryGenre": "folklore",
+    "drawPower": 82,
+    "cachet": 620000,
+    "stage": "pico",
+    "weeksInStage": 7,
+    "rosterOwnerId": "owner_sgo_chazarreta"
+  },
+  {
+    "id": "art_sgo_bombo_y_noche",
+    "name": "Bombo y Noche",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "folklore",
+    "drawPower": 62,
+    "cachet": 360000,
+    "stage": "meseta",
+    "weeksInStage": 8,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_mor_keke_rkt",
+    "name": "El Keke del Oeste",
+    "homeCityId": "moron",
+    "primaryGenre": "rkt",
+    "secondaryGenre": "cachengue",
+    "drawPower": 88,
+    "cachet": 1450000,
+    "stage": "pico",
+    "weeksInStage": 3,
+    "rosterOwnerId": "owner_mor_ferreyra"
+  },
+  {
+    "id": "art_mor_la_previa_sarmiento",
+    "name": "La Previa Sarmiento",
+    "homeCityId": "moron",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "rkt",
+    "drawPower": 65,
+    "cachet": 440000,
+    "stage": "meseta",
+    "weeksInStage": 5,
+    "rosterOwnerId": "owner_mor_villalba"
+  },
+  {
+    "id": "art_mor_castelar_indie",
+    "name": "Estación Fantasma",
+    "homeCityId": "moron",
+    "primaryGenre": "rock_indie",
+    "drawPower": 39,
+    "cachet": 160000,
+    "stage": "emergente",
+    "weeksInStage": 4,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_cba_don_cuarteto_veterano",
+    "name": "Chucho & Su Acordeón",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "folklore",
+    "drawPower": 52,
+    "cachet": 260000,
+    "stage": "desgaste",
+    "weeksInStage": 10,
+    "rosterOwnerId": "owner_cba_farias"
+  }
+]

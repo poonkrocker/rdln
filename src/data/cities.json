@@ -1,0 +1,472 @@
+[
+  {
+    "id": "cordoba",
+    "nombre": "Córdoba",
+    "region": "Centro",
+    "tagline": "La Docta del Baile",
+    "descripcion": "Cuna del cuarteto y de las noches largas. El público sale todas las semanas sin excusas, pero la competencia entre productoras es feroz y las giras al interior desgastan.",
+    "economia": {
+      "costo_alquiler": 1.0,
+      "precio_entrada_sugerido": 1.0,
+      "margen_barra": 1.15,
+      "costo_seguridad": 1.0,
+      "riesgo_clausura": 0.9,
+      "frecuencia_baile_semanal": 1.25
+    },
+    "estacionalidad": {
+      "verano": 1.1,
+      "otono": 1.0,
+      "invierno": 1.0,
+      "primavera": 1.15
+    },
+    "gustos_musicales": {
+      "cuarteto": 95,
+      "cumbia": 60,
+      "cachengue": 55,
+      "rkt": 40,
+      "guaracha": 25,
+      "folklore": 40,
+      "rock_indie": 45
+    },
+    "ui": {
+      "tileset_id": "cba_nocturno",
+      "color_acento": "#2563eb",
+      "fondo_principal": "bg_cordoba_club.webp"
+    },
+    "eventos_exclusivos": [
+      {
+        "id": "evt_cba_combi_ruta",
+        "etapa_minima": 1,
+        "titulo": "Se pinchó la combi en Río Segundo",
+        "situacion": "Faltan 40 minutos para abrir el baile en el interior y la combi con los equipos quedó tirada en la banquina.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Pagar flete de urgencia ($25.000)",
+            "efecto": {
+              "plata": -25000,
+              "reputacion": 5,
+              "energia": -5
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Hacer dedo y cargar los teclados a pulmón",
+            "probabilidad_exito": 0.5,
+            "exito": {
+              "plata": 0,
+              "energia": -25,
+              "calle": 10
+            },
+            "fallo": {
+              "plata": -15000,
+              "reputacion": -15,
+              "energia": -30
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Llamar a un amigo plomo de la zona",
+            "requisito": {
+              "calle": 35
+            },
+            "efecto": {
+              "plata": -5000,
+              "reputacion": 10,
+              "energia": -5
+            }
+          }
+        ]
+      },
+      {
+        "id": "evt_cba_fernet_barril",
+        "etapa_minima": 1,
+        "titulo": "Faltante de hielo y fernet en plena previa",
+        "situacion": "A la una de la mañana la barra principal te avisa que el proveedor de Alberdi se retrasó y la fila ya golpea el mostrador.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Comprar de urgencia al kiosco 24h ($40.000)",
+            "efecto": {
+              "plata": -40000,
+              "reputacion": 4,
+              "hype": 3
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Estirar con vasos más chicos y rezar que no se note",
+            "probabilidad_exito": 0.45,
+            "exito": {
+              "plata": 20000,
+              "calle": 4
+            },
+            "fallo": {
+              "reputacion": -10,
+              "hype": -6,
+              "playerHeat": 4
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Activar el depósito paralelo del contacto del barrio",
+            "requisito": {
+              "calle": 25
+            },
+            "efecto": {
+              "plata": -12000,
+              "calle": 5,
+              "playerHeat": 3
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tucuman",
+    "nombre": "Tucumán",
+    "region": "NOA",
+    "tagline": "El Jardín de la Noche Caliente",
+    "descripcion": "Costos accesibles y un público ultra pasional que te llena un predio si la música pega.",
+    "economia": {
+      "costo_alquiler": 0.8,
+      "precio_entrada_sugerido": 0.85,
+      "margen_barra": 1.2,
+      "costo_seguridad": 1.2,
+      "riesgo_clausura": 0.85,
+      "frecuencia_baile_semanal": 1.05
+    },
+    "estacionalidad": {
+      "verano": 0.95,
+      "otono": 1.05,
+      "invierno": 1.2,
+      "primavera": 1.05
+    },
+    "gustos_musicales": {
+      "cuarteto": 70,
+      "cumbia": 90,
+      "cachengue": 55,
+      "rkt": 45,
+      "guaracha": 60,
+      "folklore": 65,
+      "rock_indie": 30
+    },
+    "ui": {
+      "tileset_id": "tucuman_patio",
+      "color_acento": "#16a34a",
+      "fondo_principal": "bg_tucuman_predio.webp"
+    },
+    "eventos_exclusivos": [
+      {
+        "id": "evt_tuc_tormenta_predio",
+        "etapa_minima": 1,
+        "titulo": "Chubasco pesado en el predio abierto",
+        "situacion": "Se largó un agua fuerte justo antes del show central en San Miguel. Los cables de la consola chispean y la gente se amontona bajo el tinglado.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Alquilar gazebos y grupo electrógeno ($35.000)",
+            "efecto": {
+              "plata": -35000,
+              "reputacion": 8,
+              "hype": 5
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Meter al público en la galería y bajar el volumen",
+            "probabilidad_exito": 0.6,
+            "exito": {
+              "reputacion": 3,
+              "energia": -12
+            },
+            "fallo": {
+              "plata": -20000,
+              "reputacion": -9,
+              "energia": -20
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Reprogramar para el domingo con previa gratis",
+            "requisito": {
+              "reputacion": 35
+            },
+            "efecto": {
+              "plata": -15000,
+              "hype": 8,
+              "calle": 4
+            }
+          }
+        ]
+      },
+      {
+        "id": "evt_tuc_prensa_local",
+        "etapa_minima": 2,
+        "titulo": "Radio local pide pauta de apuro",
+        "situacion": "Un conductor muy escuchado en el circuito bailantero ofrece manijear tu fecha toda la semana si bajás un sobre o una buena promo de entradas.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Cerrar pauta formal en blanco ($45.000)",
+            "efecto": {
+              "plata": -45000,
+              "hype": 12,
+              "reputacion": 5
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Mandar 30 pulseras VIP para sorteos al aire",
+            "efecto": {
+              "hype": 7,
+              "calle": 3,
+              "energia": -5
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Ignorarlo y apostar todo al boca en boca",
+            "probabilidad_exito": 0.5,
+            "exito": {
+              "reputacion": 4,
+              "calle": 5
+            },
+            "fallo": {
+              "hype": -8,
+              "reputacion": -4
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "santiago_del_estero",
+    "nombre": "Santiago del Estero",
+    "region": "NOA",
+    "tagline": "Guaracha, Siesta y Noche Eterna",
+    "descripcion": "Una plaza de culto con costos bajos, calor extremo en verano y un julio explosivo.",
+    "economia": {
+      "costo_alquiler": 0.75,
+      "precio_entrada_sugerido": 0.85,
+      "margen_barra": 1.25,
+      "costo_seguridad": 0.9,
+      "riesgo_clausura": 0.7,
+      "frecuencia_baile_semanal": 1.0
+    },
+    "estacionalidad": {
+      "verano": 0.9,
+      "otono": 1.0,
+      "invierno": 1.45,
+      "primavera": 1.0
+    },
+    "gustos_musicales": {
+      "cuarteto": 45,
+      "cumbia": 60,
+      "cachengue": 35,
+      "rkt": 25,
+      "guaracha": 95,
+      "folklore": 85,
+      "rock_indie": 20
+    },
+    "ui": {
+      "tileset_id": "santiago_patio",
+      "color_acento": "#dc2626",
+      "fondo_principal": "bg_santiago_patio.webp"
+    },
+    "eventos_exclusivos": [
+      {
+        "id": "evt_sgo_calor_generador",
+        "etapa_minima": 1,
+        "titulo": "Bajón de tensión en plena siesta del patio",
+        "situacion": "El calor no afloja ni a medianoche y el barrio entero se quedó sin una fase. Los equipos de guaracha quedaron mudos con 400 personas esperando.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Alquilar un generador silencioso a un vecino ($28.000)",
+            "efecto": {
+              "plata": -28000,
+              "reputacion": 6,
+              "hype": 4
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Mandar folklore acústico a guitarra y bombo hasta que vuelva",
+            "probabilidad_exito": 0.65,
+            "exito": {
+              "reputacion": 9,
+              "calle": 6,
+              "energia": -15
+            },
+            "fallo": {
+              "reputacion": -7,
+              "hype": -5,
+              "energia": -20
+            }
+          }
+        ]
+      },
+      {
+        "id": "evt_sgo_julio_caravana",
+        "etapa_minima": 1,
+        "titulo": "Caravana de visitantes desde La Banda",
+        "situacion": "Llegaron dos colectivos repletos de hinchas de la guaracha sin entrada y preguntan si abrís el patio antes de horario.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Abrir puertas temprano y reforzar barra ($18.000)",
+            "efecto": {
+              "plata": 32000,
+              "hype": 8,
+              "energia": -15
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Cobrar entrada con descuento solo si consumen adentro",
+            "efecto": {
+              "plata": 18000,
+              "reputacion": 4,
+              "calle": 3
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Mantener el cupo estricto y cuidar a los vecinos",
+            "efecto": {
+              "reputacion": 5,
+              "playerHeat": -5
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "moron",
+    "nombre": "Morón",
+    "region": "AMBA (Oeste)",
+    "tagline": "La Jungla del Oeste",
+    "descripcion": "Densidad de población gigante, alquileres más salados y guerra de RRPP en redes.",
+    "economia": {
+      "costo_alquiler": 1.35,
+      "precio_entrada_sugerido": 1.25,
+      "margen_barra": 1.3,
+      "costo_seguridad": 1.3,
+      "riesgo_clausura": 1.15,
+      "frecuencia_baile_semanal": 1.15
+    },
+    "estacionalidad": {
+      "verano": 1.0,
+      "otono": 1.1,
+      "invierno": 1.1,
+      "primavera": 1.15
+    },
+    "gustos_musicales": {
+      "cuarteto": 45,
+      "cumbia": 85,
+      "cachengue": 90,
+      "rkt": 95,
+      "guaracha": 20,
+      "folklore": 15,
+      "rock_indie": 50
+    },
+    "ui": {
+      "tileset_id": "moron_urbano",
+      "color_acento": "#9333ea",
+      "fondo_principal": "bg_moron_boliche.webp"
+    },
+    "eventos_exclusivos": [
+      {
+        "id": "evt_mor_guerra_rrpp",
+        "etapa_minima": 1,
+        "titulo": "Guerra de listas en el Sarmiento",
+        "situacion": "Un grupo de RRPP rivales empezó a tapar tus flyers digitales y ofrece tragos gratis en la esquina para desviarte la previa.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Pagar campaña urgente en redes del Oeste ($55.000)",
+            "efecto": {
+              "plata": -55000,
+              "hype": 14,
+              "reputacion": 4
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Salir con tu equipo a disputar la esquina a cara limpia",
+            "probabilidad_exito": 0.5,
+            "exito": {
+              "calle": 10,
+              "hype": 6,
+              "energia": -20
+            },
+            "fallo": {
+              "reputacion": -6,
+              "playerHeat": 8,
+              "energia": -25
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Pactar comisión cruzada con los jefes de lista",
+            "requisito": {
+              "calle": 30
+            },
+            "efecto": {
+              "plata": -20000,
+              "hype": 9,
+              "calle": 5
+            }
+          }
+        ]
+      },
+      {
+        "id": "evt_mor_inspeccion_sorpresa",
+        "etapa_minima": 2,
+        "titulo": "Control municipal de medianoche en la avenida",
+        "situacion": "Cayeron inspectores con decibelímetro justo cuando el RKT sonaba al palo. Todo el corredor está mirando cómo zafás.",
+        "opciones": [
+          {
+            "id": "a",
+            "texto": "Bajar un poco los graves y mostrar papeles en regla",
+            "efecto": {
+              "reputacion": 6,
+              "playerHeat": -6,
+              "hype": -3
+            }
+          },
+          {
+            "id": "b",
+            "texto": "Resolver con el contacto de la oficina de comercio ($60.000)",
+            "requisito": {
+              "whiteCash": 60000
+            },
+            "efecto": {
+              "plata": -60000,
+              "playerHeat": -12,
+              "calle": 6
+            }
+          },
+          {
+            "id": "c",
+            "texto": "Hacerte el distraído y bancar la multa si cae",
+            "probabilidad_exito": 0.4,
+            "exito": {
+              "hype": 5,
+              "calle": 4
+            },
+            "fallo": {
+              "plata": -75000,
+              "playerHeat": 14,
+              "reputacion": -8
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+:root {
+  --desk-bg: #dfd6c3;
+  --desk-dots: #c8bda6;
+  --paper-surface: #f7f2e7;
+  --paper-inset: #ebe2ce;
+  --paper-strong: #ffffff;
+  --ink-primary: #1a222d;
+  --ink-muted: #525d6b;
+  --frame-dark: #182433;
+  --frame-mid: #27374d;
+  --accent-city: #2563eb;
+  --accent-amber: #b45309;
+  --accent-green: #0f766e;
+  --accent-crimson: #991b1b;
+  --border-heavy: #2b3440;
+  --border-soft: #bfb49d;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    color: var(--ink-primary);
+    font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+    background-color: var(--desk-bg);
+    background-image: radial-gradient(var(--desk-dots) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+
+  .font-mono-num {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-editorial {
+    font-family: "Newsreader", Georgia, serif;
+  }
+}
+
+/* Retro 90s/2000s Pizza Tycoon Window Frame */
+.tycoon-window {
+  background: var(--paper-surface);
+  border: 2px solid var(--frame-dark);
+  box-shadow: 4px 4px 0 rgba(24, 36, 51, 0.24);
+}
+
+.tycoon-titlebar {
+  background: linear-gradient(180deg, var(--frame-mid) 0%, var(--frame-dark) 100%);
+  color: #f7f2e7;
+  border-bottom: 2px solid var(--frame-dark);
+  padding: 0.45rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tycoon-inset {
+  background: var(--paper-inset);
+  border: 1.5px solid var(--border-soft);
+  box-shadow: inset 1px 1px 0 rgba(24, 36, 51, 0.08);
+}
+
+.tycoon-btn {
+  border: 2px solid var(--frame-dark);
+  background: var(--paper-strong);
+  color: var(--ink-primary);
+  font-weight: 600;
+  box-shadow: 2px 2px 0 rgba(24, 36, 51, 0.22);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.12s ease;
+  cursor: pointer;
+}
+
+.tycoon-btn:hover:not(:disabled) {
+  background: #fdf9f0;
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 rgba(24, 36, 51, 0.26);
+}
+
+.tycoon-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(24, 36, 51, 0.2);
+}
+
+.tycoon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.tycoon-btn-primary {
+  background: var(--accent-city);
+  color: #fff;
+  border-color: var(--frame-dark);
+}
+
+.tycoon-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-city) 88%, #000);
+}
+
+.tycoon-btn-danger {
+  background: var(--accent-crimson);
+  color: #fff;
+  border-color: #450a0a;
+}
+
+.tycoon-btn-danger:hover:not(:disabled) {
+  background: #7f1d1d;
+}
+
+/* Accessible Single-Row Tabs (per Modern Web Guidance) */
+.tycoon-tablist {
+  display: flex;
+  overflow-x: auto;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--frame-dark);
+  background: var(--paper-inset);
+  padding: 0.35rem 0.5rem 0;
+  scrollbar-width: thin;
+}
+
+.tycoon-tab {
+  position: relative;
+  flex: none;
+  padding: 0.5rem 0.85rem 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tycoon-tab:hover {
+  color: var(--ink-primary);
+}
+
+.tycoon-tab[aria-selected="true"] {
+  color: var(--frame-dark);
+  background: var(--paper-surface);
+  border-top: 2px solid var(--frame-dark);
+  border-inline: 2px solid var(--frame-dark);
+}
+
+.tycoon-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent-city);
+}
+
+/* Native Modal Dialog Scroll Containment (per Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  max-width: min(36rem, calc(100vw - 1.5rem));
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+dialog::backdrop {
+  background: rgba(24, 36, 51, 0.62);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive Data Table with Container Queries (per Modern Web Guidance) */
+.ledger-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(480px, 68vh);
+  container-type: inline-size;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.83rem;
+}
+
+.ledger-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--frame-dark);
+  color: var(--paper-surface);
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ledger-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--paper-surface);
+  font-weight: 600;
+}
+
+.ledger-table tbody tr:nth-child(even) th,
+.ledger-table tbody tr:nth-child(even) td {
+  background: var(--paper-inset);
+}
+
+@container (width < 600px) {
+  .ledger-table,
+  .ledger-table thead,
+  .ledger-table tbody,
+  .ledger-table tr,
+  .ledger-table th,
+  .ledger-table td {
+    display: block;
+  }
+
+  .ledger-table thead {
+    display: none;
+  }
+
+  .ledger-table tr {
+    margin-block-end: 0.75rem;
+    border: 1.5px solid var(--frame-dark);
+    background: var(--paper-surface);
+  }
+
+  .ledger-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--frame-mid);
+    color: var(--paper-surface);
+  }
+
+  .ledger-table td:nth-child(2)::before {
+    content: "Categoría: ";
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .ledger-table td:nth-child(3)::before {
+    content: "Detalle: ";
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .ledger-table td:nth-child(4)::before {
+    content: "Caja: ";
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .ledger-table td:nth-child(5)::before {
+    content: "Monto: ";
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+}
+
+.meter-track {
+  height: 0.5rem;
+  background: #d8cdb6;
+  border: 1px solid var(--frame-dark);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width 0.2s ease;
+}
