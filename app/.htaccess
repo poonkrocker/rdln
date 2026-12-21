@@ -1,11 +1,11 @@
 # ============================================================
-#  pizzalog.net/rdln/app/ — El Rey de la Noche (SPA compilada)
+#  pizzalog.net/elrey/app/ — El Rey de la Noche (SPA compilada)
 # ============================================================
 Options -Indexes
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /rdln/app/
+  RewriteBase /elrey/app/
   RewriteRule ^index\.html$ - [L]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d

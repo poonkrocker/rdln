@@ -1,5 +1,5 @@
 # ============================================================
-#  pizzalog.net/rdln — redirige a la build compilada en app/
+#  pizzalog.net/elrey — redirige a la build compilada en app/
 # ============================================================
 Options -Indexes
 
@@ -7,12 +7,12 @@ Options -Indexes
 RedirectMatch 404 /\.
 
 # Bloquear acceso directo a código fuente, tests, docs y configs
-RedirectMatch 404 ^/rdln/(src|tests|scripts|docs|node_modules)/
-RedirectMatch 404 ^/rdln/(package(-lock)?\.json|tsconfig\.json|vite\.config\.ts|eslint\.config\.js|GDD\.md|README\.md)$
+RedirectMatch 404 ^/elrey/(src|tests|scripts|docs|node_modules)/
+RedirectMatch 404 ^/elrey/(package(-lock)?\.json|tsconfig\.json|vite\.config\.ts|eslint\.config\.js|GDD\.md|README\.md)$
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /rdln/
+  RewriteBase /elrey/
   RewriteRule ^$ app/ [R=302,L]
   RewriteRule ^index\.html$ app/ [R=302,L]
 </IfModule>
