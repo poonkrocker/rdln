@@ -14,6 +14,7 @@ import {
   getTourCost,
   recordArtistRecentShow,
   recordArtistShowImpact,
+  syncArtistCachetWithDraw,
 } from './artistEcosystem';
 import { isArtistUnlocked } from './artistUnlocks';
 import { getCityById, getExtraGigById } from './dataLoader';
@@ -22,6 +23,7 @@ import {
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
   PROMOTION_TIERS,
+  SHOW_MIN_ESCALAFON_BY_TIER,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
   canEnrollStudy,
@@ -669,6 +671,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
             25,
             98,
           );
+          syncArtistCachetWithDraw(primary);
           primary.fanLoyalty = clamp(
             (primary.fanLoyalty ?? 50) + ARTIST_ECOSYSTEM_CONFIG.collabLoyaltyGain,
             0,
@@ -772,15 +775,18 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
   }
 
-  // Purchase an existing venue
+  // Purchase an existing venue (respects escalafón gate so ownership cannot bypass tier progression)
   if (decisions.purchaseVenueId) {
     const venue = state.venues.find((v) => v.id === decisions.purchaseVenueId);
+    const prevOwner = venue ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
+    const baseMinEsc = venue ? SHOW_MIN_ESCALAFON_BY_TIER[venue.tier] : 1;
+    const minEsc = prevOwner && prevOwner.playerTrust >= 65 ? Math.max(1, baseMinEsc - 1) : baseMinEsc;
     if (
       venue &&
       !state.ownedVenueIds.includes(venue.id) &&
+      state.escalafon >= minEsc &&
       state.whiteCash >= venue.salePrice
     ) {
-      const prevOwner = state.owners.find((o) => o.id === venue.ownerId);
       state.whiteCash -= venue.salePrice;
       state.ownedVenueIds.push(venue.id);
       if (!state.primaryVenueId) state.primaryVenueId = venue.id;
@@ -810,10 +816,11 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
   }
 
-  // Purchase an available lot
+  // Purchase an available lot (1 escalafón earlier than ready-made venue)
   if (decisions.purchaseLotId) {
     const lot = state.availableLots.find((l) => l.id === decisions.purchaseLotId);
-    if (lot && state.whiteCash >= lot.salePrice) {
+    const minLotEsc = lot ? Math.max(1, SHOW_MIN_ESCALAFON_BY_TIER[lot.tier] - 1) : 1;
+    if (lot && state.escalafon >= minLotEsc && state.whiteCash >= lot.salePrice) {
       state.whiteCash -= lot.salePrice;
       state.availableLots = state.availableLots.filter((l) => l.id !== lot.id);
       const newId = lot.id.replace(/^lot_/, 'owned_');
@@ -1055,6 +1062,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
   const normalizedBookings = normalizeBookingDays(rawBookings.slice(0, maxShows));
   const domSpec = getDominantSpecialization(state);
   const activeSpecPerk = domSpec.active ? domSpec.key : null;
+  const secondarySpecPerk = domSpec.secondaryActive ? domSpec.secondaryKey : null;
 
   // Phase A: Pre-validate all queued bookings against pre-weekend cash, energy & day-slot conflicts
   // so Show #1's box-office revenue CANNOT self-finance Show #2's upfront deposit!
@@ -1089,6 +1097,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       day: booking.day,
       existingBookings: acceptedBookings,
       activeSpecPerk,
+      secondarySpecPerk,
     });
     if (!check.ok) {
       headlines.push({
@@ -1189,6 +1198,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       rivalPressurePct,
       sameCityShowsThisWeek,
       activeSpecPerk,
+      secondarySpecPerk,
       day: booking.day,
       priorArtistShows,
       bookingSlotKey,
@@ -1503,6 +1513,47 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     state.debt += interest;
   }
 
+  // Anti-soft-lock illiquidity distress sale: sell highest-upkeep owned venue at 65% value if deeply negative
+  if (state.whiteCash < -1_200_000 && state.ownedVenueIds.length > 0) {
+    const candidates = state.ownedVenueIds
+      .map((id) => state.venues.find((v) => v.id === id))
+      .filter((v): v is NonNullable<typeof v> => Boolean(v))
+      .sort((a, b) => {
+        const aPrimary = a.id === state.primaryVenueId ? 1 : 0;
+        const bPrimary = b.id === state.primaryVenueId ? 1 : 0;
+        if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+        const aUpkeep = ECONOMY_CONFIG.ownedVenueWeeklyUpkeepByTier[a.tier] ?? 0;
+        const bUpkeep = ECONOMY_CONFIG.ownedVenueWeeklyUpkeepByTier[b.tier] ?? 0;
+        return bUpkeep - aUpkeep;
+      });
+    const target = candidates[0];
+    if (target) {
+      const buyer = state.owners.find((o) => o.cityId === target.cityId);
+      const distressPrice = Math.round(target.salePrice * 0.65);
+      state.ownedVenueIds = state.ownedVenueIds.filter((id) => id !== target.id);
+      if (state.primaryVenueId === target.id) {
+        state.primaryVenueId = state.ownedVenueIds[0] ?? null;
+      }
+      target.ownerId = buyer?.id ?? 'owner_cba_sindicato';
+      state.whiteCash += distressPrice;
+      addTx({
+        origin: buyer?.name ?? 'comprador_oportunista',
+        destination: 'caja_blanca',
+        category: 'embargo',
+        amount: distressPrice,
+        currency: 'white',
+        cause: `Venta de emergencia de ${target.name} por iliquidez (65% valor)`,
+      });
+      headlines.push({
+        id: `hl_distress_sale_${target.id}_${currentWeek}`,
+        week: currentWeek,
+        cityId: target.cityId,
+        severity: 'alerta',
+        text: `Por falta de liquidez tuviste que vender ${target.name} al 65% de su valor ($${distressPrice.toLocaleString('es-AR')}).`,
+      });
+    }
+  }
+
   // Natural heat & hype decay
   if (showReports.length === 0 && state.hype > 10) {
     state.hype = Math.max(10, state.hype - 2);
@@ -1577,6 +1628,9 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
   state.year = Math.ceil(state.week / 52);
   state.season = getSeasonForWeek(state.week);
   state.transactionLog = state.transactionLog.slice(0, MAX_TRANSACTION_LOG);
+  if (state.careerHistory.length > 120) {
+    state.careerHistory = [state.careerHistory[0]!, ...state.careerHistory.slice(-119)];
+  }
 
   return state;
 }

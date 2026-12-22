@@ -165,6 +165,15 @@ export function recordArtistRecentShow(
   artist.recentShows = [...prev, entry].slice(-8);
 }
 
+export function syncArtistCachetWithDraw(artist: Artist): void {
+  const marketFloor = Math.round(
+    75_000 + Math.pow(Math.max(0, artist.drawPower - 25) / 20, 2.35) * 105_000,
+  );
+  if (marketFloor > artist.cachet) {
+    artist.cachet = marketFloor;
+  }
+}
+
 export function recordArtistShowImpact(
   artist: Artist,
   cityId: CityId,
@@ -198,6 +207,7 @@ export function recordArtistShowImpact(
     artist.showsPlayed % 3 === 0
   ) {
     artist.drawPower = clamp(artist.drawPower + 1, 25, 98);
+    syncArtistCachetWithDraw(artist);
   }
 }
 

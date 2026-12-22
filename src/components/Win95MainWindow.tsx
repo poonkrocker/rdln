@@ -424,6 +424,7 @@ export function Win95MainWindow({
             game={game}
             staged={staged}
             cityName={activeCity?.nombre ?? game.activeCityId}
+            energyAvailable={energyAvailable}
             onUpdateStaged={onUpdateStaged}
             onDone={() => onChangeView('home')}
           />
@@ -1170,12 +1171,14 @@ function FechaView({
   game,
   staged,
   cityName,
+  energyAvailable,
   onUpdateStaged,
   onDone,
 }: {
   game: GameState;
   staged: StagedDecisions;
   cityName: string;
+  energyAvailable: number;
   onUpdateStaged: (patch: Partial<StagedDecisions>) => void;
   onDone: () => void;
 }) {
@@ -1209,6 +1212,16 @@ function FechaView({
   const owner =
     selectedVenue && !isOwned ? game.owners.find((o) => o.id === selectedVenue.ownerId) : undefined;
   const isSignedArtist = selectedArtist ? game.signedArtistIds.includes(selectedArtist.id) : false;
+  const rosterOwner =
+    selectedArtist && selectedArtist.rosterOwnerId && selectedArtist.rosterOwnerId !== 'player'
+      ? game.owners.find((o) => o.id === selectedArtist.rosterOwnerId)
+      : undefined;
+  const externalAgencyFee = Boolean(
+    rosterOwner && !rosterOwner.relationshipMemory?.allianceActive,
+  );
+  const domSpec = getDominantSpecialization(game);
+  const activeSpecPerk = domSpec.active ? domSpec.key : null;
+  const secondarySpecPerk = domSpec.secondaryActive ? domSpec.secondaryKey : null;
   const activeSponsor = staged.sponsorId
     ? unlockedSponsors.find((s) => s.id === staged.sponsorId) ?? null
     : null;
@@ -1248,6 +1261,8 @@ function FechaView({
           promotionTier: draftPromotion,
           day: draftDay,
           existingBookings: bookings,
+          activeSpecPerk,
+          secondarySpecPerk,
         })
       : null;
 
@@ -1268,13 +1283,17 @@ function FechaView({
           ownerTrust: owner?.playerTrust ?? 0,
           studiesCompleted: game.studiesCompleted,
           sponsor: bookings.length === 0 ? activeSponsor : null,
+          isExhausted: energyAvailable * 10 < 20,
           promotionTier: draftPromotion,
           presaleStrategy: draftPresale,
           cityPulse: game.cityPulse[city.id] ?? null,
           rivalPressurePct,
           sameCityShowsThisWeek: sameCityShowsCount,
+          activeSpecPerk,
+          secondarySpecPerk,
           day: draftDay,
           priorArtistShows: projectedPriorArtistShows,
+          externalAgencyFee,
         })
       : null;
 
@@ -1696,34 +1715,46 @@ function BarraView({
       <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">
         Locales y lotes en tu plaza
       </div>
-      {lots.map((lot) => (
-        <div key={lot.id} className="win95-inset p-2 flex justify-between items-center gap-2">
-          <div className="min-w-0">
-            <div className="font-bold truncate">Lote: {lot.name}</div>
-            <div className="text-[10px] text-[#424d66]">
-              {lot.neighborhood} · {lot.capacity}p · {formatARS(lot.salePrice)}
+      {lots.map((lot) => {
+        const minLotEsc = Math.max(1, SHOW_MIN_ESCALAFON_BY_TIER[lot.tier] - 1);
+        const escLocked = game.escalafon < minLotEsc;
+        return (
+          <div key={lot.id} className="win95-inset p-2 flex justify-between items-center gap-2">
+            <div className="min-w-0">
+              <div className="font-bold truncate">Lote: {lot.name}</div>
+              <div className="text-[10px] text-[#424d66]">
+                {lot.neighborhood} · {lot.capacity}p · {formatARS(lot.salePrice)}
+              </div>
             </div>
+            <button
+              type="button"
+              disabled={escLocked || game.whiteCash < lot.salePrice}
+              onClick={() =>
+                onUpdateStaged({
+                  purchaseLotId: staged.purchaseLotId === lot.id ? null : lot.id,
+                  purchaseVenueId: null,
+                })
+              }
+              className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                staged.purchaseLotId === lot.id ? 'win95-btn-active' : ''
+              }`}
+            >
+              {escLocked
+                ? `Req. Esc.${minLotEsc}`
+                : staged.purchaseLotId === lot.id
+                  ? 'Elegido ✓'
+                  : 'Comprar'}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={game.whiteCash < lot.salePrice}
-            onClick={() =>
-              onUpdateStaged({
-                purchaseLotId: staged.purchaseLotId === lot.id ? null : lot.id,
-                purchaseVenueId: null,
-              })
-            }
-            className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
-              staged.purchaseLotId === lot.id ? 'win95-btn-active' : ''
-            }`}
-          >
-            {staged.purchaseLotId === lot.id ? 'Elegido ✓' : 'Comprar'}
-          </button>
-        </div>
-      ))}
+        );
+      })}
 
       {venues.map((v) => {
         const owned = game.ownedVenueIds.includes(v.id);
+        const owner = !owned ? game.owners.find((o) => o.id === v.ownerId) : undefined;
+        const baseMinEsc = SHOW_MIN_ESCALAFON_BY_TIER[v.tier];
+        const minEsc = owner && owner.playerTrust >= 65 ? Math.max(1, baseMinEsc - 1) : baseMinEsc;
+        const escLocked = !owned && game.escalafon < minEsc;
         const maintainQueued = staged.maintainVenueId === v.id;
         const permitQueued = staged.investPermitLotId === v.id;
         return (
@@ -1742,7 +1773,7 @@ function BarraView({
               {!owned && (
                 <button
                   type="button"
-                  disabled={game.whiteCash < v.salePrice}
+                  disabled={escLocked || game.whiteCash < v.salePrice}
                   onClick={() =>
                     onUpdateStaged({
                       purchaseVenueId: staged.purchaseVenueId === v.id ? null : v.id,
@@ -1753,7 +1784,11 @@ function BarraView({
                     staged.purchaseVenueId === v.id ? 'win95-btn-active' : ''
                   }`}
                 >
-                  {staged.purchaseVenueId === v.id ? 'Elegido ✓' : 'Comprar'}
+                  {escLocked
+                    ? `Req. Esc.${minEsc}`
+                    : staged.purchaseVenueId === v.id
+                      ? 'Elegido ✓'
+                      : 'Comprar'}
                 </button>
               )}
             </div>
@@ -1839,7 +1874,7 @@ function DiarioView({ game }: { game: GameState }) {
         if (game.securityLevel > 0) staff.push(`Custodia N${game.securityLevel}`);
         return (
           <>
-            <div className="win95-inset p-2 space-y-0.5 bg-[#f8fafc] text-[10px]">
+            <div className="win95-inset p-2 space-y-1 bg-[#f8fafc] text-[10px]">
               <div className="flex justify-between font-bold">
                 <span>
                   Perfil: {spec.label} ({spec.score}/100)
@@ -1849,6 +1884,25 @@ function DiarioView({ game }: { game: GameState }) {
                 </span>
               </div>
               <div className="text-[#475569]">{spec.perkSummary}</div>
+              <div className="grid grid-cols-3 gap-1 font-mono-num text-[9px] pt-0.5">
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Magnate</div>
+                  <strong>{game.specialization.magnate}</strong>
+                </div>
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Ídolo</div>
+                  <strong>{game.specialization.idolo}</strong>
+                </div>
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Titiritero</div>
+                  <strong>{game.specialization.titiritero}</strong>
+                </div>
+              </div>
+              {spec.secondaryActive && spec.secondaryLabel && (
+                <div className="text-[#0369a1] font-bold">
+                  + Secundario activo: {spec.secondaryLabel} ({spec.secondaryScore}/100)
+                </div>
+              )}
               <div className="text-[#334155]">Equipo: {staff.join(' · ')}</div>
             </div>
             {activeChains.length > 0 && (

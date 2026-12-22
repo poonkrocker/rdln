@@ -1,4 +1,5 @@
 import type { GameState, MusicGenre, WeeklyHeadline } from '../types';
+import { hydrateArtistEcosystem, syncArtistCachetWithDraw } from './artistEcosystem';
 import { isArtistUnlocked, processArtistUnlocks } from './artistUnlocks';
 import { getCities } from './dataLoader';
 import { ARTIST_STAGE_MODIFIERS } from './economyConfig';
@@ -200,6 +201,7 @@ export function runWorldEngineTick(
         const drawJump = growth >= 70 ? 15 : 11;
         artist.drawPower = Math.min(98, artist.drawPower + drawJump);
         artist.cachet = Math.round(artist.cachet * 1.24);
+        syncArtistCachetWithDraw(artist);
         headlines.push({
           id: `hl_artist_up_${artist.id}_${state.week}`,
           week: state.week,
@@ -211,19 +213,76 @@ export function runWorldEngineTick(
         artist.stage = 'meseta';
       } else if (artist.stage === 'meseta') {
         artist.stage = 'desgaste';
+        artist.desgasteCycles = (artist.desgasteCycles ?? 0) + 1;
         const drop = loyalty >= 65 ? 5 : 8;
         artist.drawPower = Math.max(25, artist.drawPower - drop);
       } else if (artist.stage === 'desgaste') {
-        artist.stage = loyalty >= 60 ? 'meseta' : 'emergente';
-        artist.drawPower = Math.min(96, Math.max(38, artist.drawPower + (loyalty >= 60 ? 8 : 6)));
-        headlines.push({
-          id: `hl_artist_comeback_${artist.id}_${state.week}`,
-          week: state.week,
-          cityId: artist.homeCityId,
-          severity: 'oportunidad',
-          text: `${artist.name} se reinventó y volvió a llenar pistas en ${artist.homeCityId}.`,
-        });
+        const cycles = artist.desgasteCycles ?? 1;
+        if ((cycles >= 2 && loyalty < 62) || cycles >= 3) {
+          artist.stage = 'retirado';
+          artist.rosterOwnerId = null;
+          artist.contractWeeksLeft = undefined;
+          state.signedArtistIds = state.signedArtistIds.filter((id) => id !== artist.id);
+          headlines.push({
+            id: `hl_artist_retire_${artist.id}_${state.week}`,
+            week: state.week,
+            cityId: artist.homeCityId,
+            severity: 'info',
+            text: `${artist.name} anunció su retiro definitivo de los escenarios.`,
+          });
+        } else {
+          artist.stage = loyalty >= 60 ? 'meseta' : 'emergente';
+          artist.drawPower = Math.min(96, Math.max(38, artist.drawPower + (loyalty >= 60 ? 8 : 6)));
+          syncArtistCachetWithDraw(artist);
+          headlines.push({
+            id: `hl_artist_comeback_${artist.id}_${state.week}`,
+            week: state.week,
+            cityId: artist.homeCityId,
+            severity: 'oportunidad',
+            text: `${artist.name} se reinventó y volvió a llenar pistas en ${artist.homeCityId}.`,
+          });
+        }
       }
+    }
+  }
+
+  // Generational scene renewal: spawn emerging band if a city drops below 4 active home artists after week 40
+  if (state.week >= 40) {
+    const prefixes = ['Los pibes de', 'La nueva de', 'Pulso', 'Ritmo', 'Banda del'];
+    const suffixes = ['Norte', 'Sur', 'Alba', 'Fuego', 'Barrio', 'Noche'];
+    for (const city of cities) {
+      const localActive = state.artists.filter(
+        (a) => a.homeCityId === city.id && isArtistUnlocked(a) && a.stage !== 'retirado',
+      );
+      if (localActive.length >= 4) continue;
+      const genId = `art_gen_${city.id}_w${state.week}`;
+      if (state.artists.some((a) => a.id === genId)) continue;
+      const sortedGenres = ALL_GENRES.slice().sort(
+        (a, b) => (city.gustos_musicales[b] ?? 0) - (city.gustos_musicales[a] ?? 0),
+      );
+      const genre = sortedGenres[Math.floor(rng() * 3)] ?? 'cuarteto';
+      const name = `${prefixes[Math.floor(rng() * prefixes.length)]} ${suffixes[Math.floor(rng() * suffixes.length)]}`;
+      const newBand = hydrateArtistEcosystem({
+        id: genId,
+        name,
+        homeCityId: city.id,
+        primaryGenre: genre,
+        drawPower: 40 + Math.floor(rng() * 14),
+        cachet: 175_000 + Math.floor(rng() * 65_000),
+        stage: 'emergente',
+        weeksInStage: 0,
+        rosterOwnerId: null,
+        isUnlocked: true,
+        unlockedAtWeek: state.week,
+      });
+      state.artists.push(newBand);
+      headlines.push({
+        id: `hl_artist_gen_${genId}`,
+        week: state.week,
+        cityId: city.id,
+        severity: 'oportunidad',
+        text: `¡Nueva camada en ${city.nombre}! Debutó ${newBand.name} (${genre}) en el circuito under.`,
+      });
     }
   }
 
@@ -234,6 +293,7 @@ export function runWorldEngineTick(
       if (pick.stage === 'emergente' || pick.stage === 'meseta') {
         pick.drawPower = Math.min(98, pick.drawPower + 4);
         pick.cachet = Math.round(pick.cachet * 1.08);
+        syncArtistCachetWithDraw(pick);
         pick.fanLoyalty = Math.min(100, (pick.fanLoyalty ?? 50) + 4);
         headlines.push({
           id: `hl_artist_viral_${pick.id}_${state.week}`,

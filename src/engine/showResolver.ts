@@ -30,6 +30,7 @@ import {
   SHOW_MIN_ESCALAFON_BY_TIER,
   rollLuckFactor,
 } from './economyConfig';
+import { getDominantSpecialization } from './progression';
 import { createSeededRng, deriveSeed } from './rng';
 
 export const SHOW_DAY_ORDER: ShowDay[] = ['viernes', 'sabado', 'jueves'];
@@ -208,7 +209,7 @@ export function computeShowCosts(
   else if (options?.secondarySpecPerk === 'magnate') rentMult *= 0.96;
 
   const baseRent = isOwnedByPlayer
-    ? ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.38
+    ? ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.58
     : ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] *
       venue.rentIndex *
       city.economia.costo_alquiler;
@@ -250,8 +251,23 @@ export function canBookShow(
     existingBookings?: ShowBookingDecision[];
     committedCash?: number;
     activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+    secondarySpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
   },
 ): ShowBookabilityResult {
+  const domSpec = getDominantSpecialization(state);
+  const resolvedPrimaryPerk =
+    options?.activeSpecPerk !== undefined
+      ? options.activeSpecPerk
+      : domSpec.active
+        ? domSpec.key
+        : null;
+  const resolvedSecondaryPerk =
+    options?.secondarySpecPerk !== undefined
+      ? options.secondarySpecPerk
+      : domSpec.secondaryActive
+        ? domSpec.secondaryKey
+        : null;
+
   const city = getCityById(venue.cityId);
   const isOwned = state.ownedVenueIds.includes(venue.id);
   const owner = !isOwned ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
@@ -278,7 +294,8 @@ export function canBookShow(
         ownerTrust: trust,
         studiesCompleted: state.studiesCompleted,
         promotionTier: options?.promotionTier,
-        activeSpecPerk: options?.activeSpecPerk,
+        activeSpecPerk: resolvedPrimaryPerk,
+        secondarySpecPerk: resolvedSecondaryPerk,
         externalAgencyFee,
       })
     : {
@@ -307,7 +324,8 @@ export function canBookShow(
       ownerTrust: bOwner?.playerTrust ?? 0,
       studiesCompleted: state.studiesCompleted,
       promotionTier: b.promotionTier,
-      activeSpecPerk: options?.activeSpecPerk,
+      activeSpecPerk: resolvedPrimaryPerk,
+      secondarySpecPerk: resolvedSecondaryPerk,
       externalAgencyFee: Boolean(bRosterOwner && !bRosterOwner.relationshipMemory?.allianceActive),
     });
     priorCommittedCost += bCosts.upfrontCost;
@@ -626,7 +644,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     clampedPriceFactor;
   const presaleTicketPrice = baseTicketPrice * presaleCfg.priceMult;
 
-  const ticketShare = isOwnedByPlayer ? 0.72 : 0.55;
+  const ticketShare = isOwnedByPlayer ? 0.65 : 0.55;
   const ticketRevenue = Math.round(
     (presaleTickets * presaleTicketPrice + doorTickets * baseTicketPrice) * ticketShare,
   );
@@ -645,7 +663,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
 
   const barGross = Math.round(effectiveBarAttendees * spendPerHead);
   const barOverflowLoss = Math.round(overflowBarAttendees * 0.45 * spendPerHead * ECONOMY_CONFIG.barMarginRatio);
-  const playerBarShare = isOwnedByPlayer ? 0.8 : 0.15;
+  const playerBarShare = isOwnedByPlayer ? 0.48 : 0.15;
   const barRevenue = Math.round(barGross * ECONOMY_CONFIG.barMarginRatio * playerBarShare);
 
   const { rentCost, securityCost, artistCachet, promotionCost, upfrontCost } = computeShowCosts(
@@ -665,12 +683,30 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   );
 
   const sponsorBonus = sponsor ? sponsor.bonusCash : 0;
+  const grossProducerRev = ticketRevenue + barRevenue;
+  const crowdAboveMicro = Math.max(0, attendance - 220);
+  const perHeadOps =
+    venue.tier === 'large'
+      ? 1_750
+      : venue.tier === 'medium'
+        ? 1_350
+        : venue.tier === 'small'
+          ? 650
+          : 0;
+  const tier1Rev = Math.max(0, Math.min(grossProducerRev, 2_000_000) - 550_000);
+  const tier2Rev = Math.max(0, grossProducerRev - 2_000_000);
+  const tier2Rate = isSignedArtist ? 0.44 : 0.52;
+  const variableOpsAndBordero = Math.round(
+    crowdAboveMicro * perHeadOps + tier1Rev * 0.24 + tier2Rev * tier2Rate,
+  );
+  const totalSecurityAndOpsCost = securityCost + variableOpsAndBordero;
+
   const netProfit =
     ticketRevenue +
     barRevenue +
     sponsorBonus -
     rentCost -
-    securityCost -
+    totalSecurityAndOpsCost -
     artistCachet -
     promotionCost;
 
@@ -755,7 +791,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     barRevenue,
     barGross,
     rentCost,
-    securityCost,
+    securityCost: totalSecurityAndOpsCost,
     artistCachet,
     promotionCost,
     promotionTier,

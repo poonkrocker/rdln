@@ -4,6 +4,7 @@ import type {
   NarrativeChain,
   WeeklyHeadline,
 } from '../types';
+import { syncArtistCachetWithDraw } from './artistEcosystem';
 import { isArtistUnlocked } from './artistUnlocks';
 import { recordOwnerMemory } from './npcCompetition';
 
@@ -182,8 +183,18 @@ export function tickNarrativeChains(
   const chains = ensureChains(state);
   const active = chains.filter((c) => c.status === 'active');
 
-  // 1. Trigger due chapter from an active chain
-  const due = active.find((c) => state.week >= c.nextChapterWeek);
+  // 1. Trigger due chapter from an active chain belonging to the active city (or global)
+  const due = active.find((c) => {
+    if (state.week < c.nextChapterWeek) return false;
+    if (c.entities.venueId) {
+      const v = state.venues.find((x) => x.id === c.entities.venueId);
+      if (v && v.cityId !== state.activeCityId) return false;
+    } else if (c.entities.ownerId) {
+      const o = state.owners.find((x) => x.id === c.entities.ownerId);
+      if (o && o.cityId !== state.activeCityId) return false;
+    }
+    return true;
+  });
   if (due) {
     const evt = buildNarrativeChapterEvent(due, state);
     if (evt) {
@@ -193,16 +204,31 @@ export function tickNarrativeChains(
     }
   }
 
-  // 2. Possibly start a new chain if below active cap
+  // 2. Possibly start a new chain if below active cap (templates can recur after 26 weeks)
   if (active.length >= MAX_ACTIVE_CHAINS || state.week < 3 || rng() >= 0.16) return;
 
-  const existingTemplates = new Set(chains.map((c) => c.templateId));
+  const RECURRENCE_COOLDOWN = 26;
+  const blockedTemplates = new Set(
+    chains
+      .filter((c) => c.status === 'active' || state.week - c.lastUpdatedWeek < RECURRENCE_COOLDOWN)
+      .map((c) => c.templateId),
+  );
+  const recentArtistIds = new Set(
+    chains.filter((c) => c.templateId === 'artist_rising').slice(-2).map((c) => c.entities.artistId),
+  );
+  const recentOwnerIds = new Set(
+    chains.filter((c) => c.templateId === 'friday_war').slice(-2).map((c) => c.entities.ownerId),
+  );
+  const recentVenueIds = new Set(
+    chains.filter((c) => c.templateId === 'troubled_venue').slice(-2).map((c) => c.entities.venueId),
+  );
   const candidates: NarrativeChain[] = [];
 
-  if (!existingTemplates.has('artist_rising')) {
-    const artist = state.artists.find(
+  if (!blockedTemplates.has('artist_rising')) {
+    const localArtists = state.artists.filter(
       (a) => isArtistUnlocked(a) && a.stage !== 'retirado' && a.homeCityId === state.activeCityId,
     );
+    const artist = localArtists.find((a) => !recentArtistIds.has(a.id)) ?? localArtists[0];
     const rival = state.owners.find((o) => o.cityId === state.activeCityId);
     if (artist && rival) {
       candidates.push({
@@ -220,10 +246,11 @@ export function tickNarrativeChains(
     }
   }
 
-  if (!existingTemplates.has('friday_war')) {
-    const rival = state.owners.find(
+  if (!blockedTemplates.has('friday_war')) {
+    const eligibleRivals = state.owners.filter(
       (o) => o.cityId === state.activeCityId && !o.relationshipMemory?.allianceActive,
     );
+    const rival = eligibleRivals.find((o) => !recentOwnerIds.has(o.id)) ?? eligibleRivals[0];
     if (rival) {
       candidates.push({
         id: `chain_friday_${state.week}`,
@@ -240,10 +267,11 @@ export function tickNarrativeChains(
     }
   }
 
-  if (!existingTemplates.has('troubled_venue')) {
-    const venue = state.venues.find(
+  if (!blockedTemplates.has('troubled_venue')) {
+    const localVenues = state.venues.filter(
       (v) => v.cityId === state.activeCityId && v.status !== 'closed',
     );
+    const venue = localVenues.find((v) => !recentVenueIds.has(v.id)) ?? localVenues[0];
     if (venue) {
       candidates.push({
         id: `chain_venue_${state.week}`,
@@ -305,9 +333,14 @@ export function advanceNarrativeChainAfterChoice(
     if (optionId === 'hold_firm' || optionId === 'cement_alliance') {
       artist.fanLoyalty = Math.min(100, (artist.fanLoyalty ?? 50) + 8);
       artist.drawPower = Math.min(98, artist.drawPower + 3);
+      syncArtistCachetWithDraw(artist);
     } else if (optionId === 'share_dates' && owner) {
       owner.playerTrust = Math.min(100, owner.playerTrust + 8);
       recordOwnerMemory(owner, 'favor', state.week);
+    } else if (optionId === 'let_grow') {
+      artist.drawPower = Math.min(98, artist.drawPower + 2);
+      artist.cachet = Math.round(artist.cachet * 1.1);
+      syncArtistCachetWithDraw(artist);
     }
   } else if (chain.templateId === 'friday_war' && owner) {
     if (optionId === 'fight_price' || optionId === 'keep_war') {
@@ -318,17 +351,29 @@ export function advanceNarrativeChainAfterChoice(
       owner.rivalHostility = Math.max(0, owner.rivalHostility - 12);
       recordOwnerMemory(owner, optionId === 'seal_pact' ? 'truce' : 'favor', state.week);
     }
-  } else if (chain.templateId === 'troubled_venue' && venue) {
-    if (optionId === 'invest_sound' || optionId === 'formalize') {
-      venue.condition = Math.min(100, venue.condition + 10);
-      venue.heat = Math.max(0, venue.heat - 10);
-    } else if (optionId === 'push_through') {
-      venue.heat = Math.min(100, venue.heat + 8);
+  } else if (chain.templateId === 'troubled_venue') {
+    if (optionId === 'step_back') {
+      if (venue) {
+        venue.condition = Math.max(20, venue.condition - 4);
+      }
+      chain.status = 'failed';
+      state.careerHistory.push(
+        `Semana ${state.week}: Dejaste pasar el conflicto en ${venue?.name ?? chain.title}.`,
+      );
+      return;
+    }
+    if (venue) {
+      if (optionId === 'invest_sound' || optionId === 'formalize') {
+        venue.condition = Math.min(100, venue.condition + 10);
+        venue.heat = Math.max(0, venue.heat - 10);
+      } else if (optionId === 'push_through') {
+        venue.heat = Math.min(100, venue.heat + 8);
+      }
     }
   }
 
   if (chain.stage >= 2) {
-    chain.status = optionId === 'step_back' ? 'failed' : 'completed';
+    chain.status = 'completed';
     state.careerHistory.push(`Semana ${state.week}: Cerraste la historia "${chain.title}".`);
   } else {
     chain.stage += 1;

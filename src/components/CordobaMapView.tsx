@@ -186,11 +186,13 @@ export function CordobaMapView({
                 {!isOwned && (
                   <button
                     type="button"
-                    disabled={game.whiteCash < selectedVenue.salePrice}
+                    disabled={game.escalafon < minEsc || game.whiteCash < selectedVenue.salePrice}
                     onClick={() => onSelectVenueToBuy(selectedVenue.id)}
                     className="win95-btn px-2 py-1 text-[10px] font-bold"
                   >
-                    Comprar ({formatARS(selectedVenue.salePrice)})
+                    {game.escalafon < minEsc
+                      ? `Req. Esc.${minEsc}`
+                      : `Comprar (${formatARS(selectedVenue.salePrice)})`}
                   </button>
                 )}
               </div>
