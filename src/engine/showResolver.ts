@@ -1,17 +1,25 @@
 import type {
   Artist,
+  ArtistRecentShow,
   CityConfig,
   CityPulseState,
   GameState,
   PresaleStrategy,
   PromotionTier,
   Season,
+  ShowBookingDecision,
+  ShowDay,
   ShowFunnelBreakdown,
   ShowReport,
   Sponsor,
   Venue,
 } from '../types';
-import { getArtistCityPopularity, getTerritorialMultiplier } from './artistEcosystem';
+import {
+  ARTIST_ECOSYSTEM_CONFIG,
+  computeRepeatShowMultiplier,
+  getArtistCityPopularity,
+  getTerritorialMultiplier,
+} from './artistEcosystem';
 import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCityById } from './dataLoader';
 import {
@@ -23,6 +31,53 @@ import {
   rollLuckFactor,
 } from './economyConfig';
 import { createSeededRng, deriveSeed } from './rng';
+
+export const SHOW_DAY_ORDER: ShowDay[] = ['viernes', 'sabado', 'jueves'];
+
+export const SHOW_DAY_LABELS: Record<ShowDay, string> = {
+  jueves: 'Jueves',
+  viernes: 'Viernes',
+  sabado: 'Sábado',
+};
+
+export const SHOW_DAY_DEMAND_MULT: Record<ShowDay, number> = {
+  jueves: 0.84,
+  viernes: 1.0,
+  sabado: 1.05,
+};
+
+/**
+ * Assigns default weekend slots (viernes -> sabado -> jueves) to bookings that
+ * omit `day`, while preserving explicit `day` values so same-day collisions can
+ * be detected and rejected cleanly.
+ */
+export function normalizeBookingDays(
+  bookings: ShowBookingDecision[],
+): Array<ShowBookingDecision & { day: ShowDay }> {
+  const usedDays = new Set<ShowDay>();
+  for (const b of bookings) {
+    if (b.day) usedDays.add(b.day);
+  }
+  let autoCursor = 0;
+  return bookings.map((b) => {
+    if (b.day) {
+      return { ...b, day: b.day };
+    }
+    while (autoCursor < SHOW_DAY_ORDER.length && usedDays.has(SHOW_DAY_ORDER[autoCursor]!)) {
+      autoCursor += 1;
+    }
+    const assigned = SHOW_DAY_ORDER[autoCursor] ?? 'viernes';
+    usedDays.add(assigned);
+    autoCursor += 1;
+    return { ...b, day: assigned };
+  });
+}
+
+export function pickNextFreeShowDay(existingBookings: ShowBookingDecision[]): ShowDay {
+  const normalized = normalizeBookingDays(existingBookings);
+  const used = new Set(normalized.map((b) => b.day));
+  return SHOW_DAY_ORDER.find((d) => !used.has(d)) ?? 'viernes';
+}
 
 export interface ResolveShowInput {
   rngSeed: number;
@@ -46,6 +101,10 @@ export interface ResolveShowInput {
   rivalPressurePct?: number;
   sameCityShowsThisWeek?: number;
   activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+  secondarySpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+  day?: ShowDay;
+  priorArtistShows?: ArtistRecentShow[];
+  bookingSlotKey?: string;
 }
 
 export interface ShowBookabilityResult {
@@ -53,6 +112,8 @@ export interface ShowBookabilityResult {
   reason?: string;
   minEscalafon: number;
   upfrontCost: number;
+  priorCommittedCost?: number;
+  day?: ShowDay;
 }
 
 export interface ShowScenario {
@@ -74,6 +135,8 @@ export interface ShowRangeEstimate {
   cachetDiscountPct: number;
   promotionCost: number;
   rivalPressurePct: number;
+  repeatPenaltyPct: number;
+  artistFatiguePct: number;
   cityDemandIndex: number;
   trendBonusApplied: boolean;
   reachRate: number;
@@ -172,7 +235,13 @@ export function canBookShow(
   state: GameState,
   venue: Venue,
   artist: Artist,
-  options?: { promotionTier?: PromotionTier },
+  options?: {
+    promotionTier?: PromotionTier;
+    day?: ShowDay;
+    existingBookings?: ShowBookingDecision[];
+    committedCash?: number;
+    activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+  },
 ): ShowBookabilityResult {
   const city = getCityById(venue.cityId);
   const isOwned = state.ownedVenueIds.includes(venue.id);
@@ -180,6 +249,8 @@ export function canBookShow(
   const trust = owner?.playerTrust ?? 0;
   const isSignedArtist = state.signedArtistIds.includes(artist.id);
   const fallbackPromoCost = (PROMOTION_TIERS[options?.promotionTier ?? 'none'] ?? PROMOTION_TIERS.none).cost;
+  const existing = normalizeBookingDays(options?.existingBookings ?? []);
+  const targetDay: ShowDay = options?.day ?? pickNextFreeShowDay(existing);
 
   // Trusted contact (65+ trust) opens doors 1 escalafon earlier!
   const baseMinEsc = SHOW_MIN_ESCALAFON_BY_TIER[venue.tier];
@@ -191,6 +262,7 @@ export function canBookShow(
         ownerTrust: trust,
         studiesCompleted: state.studiesCompleted,
         promotionTier: options?.promotionTier,
+        activeSpecPerk: options?.activeSpecPerk,
       })
     : {
         rentCost: 0,
@@ -200,6 +272,25 @@ export function canBookShow(
         upfrontCost: artist.cachet + fallbackPromoCost,
       };
 
+  // Compute cumulative upfront working capital committed by already-queued shows
+  let priorCommittedCost = Math.max(0, Math.round(options?.committedCash ?? 0));
+  for (const b of existing) {
+    const bv = state.venues.find((v) => v.id === b.venueId);
+    const ba = state.artists.find((a) => a.id === b.artistId);
+    const bc = bv ? getCityById(bv.cityId) : undefined;
+    if (!bv || !ba || !bc) continue;
+    const bOwned = state.ownedVenueIds.includes(bv.id);
+    const bOwner = !bOwned ? state.owners.find((o) => o.id === bv.ownerId) : undefined;
+    const bCosts = computeShowCosts(bc, bv, ba, bOwned, {
+      isSignedArtist: state.signedArtistIds.includes(ba.id),
+      ownerTrust: bOwner?.playerTrust ?? 0,
+      studiesCompleted: state.studiesCompleted,
+      promotionTier: b.promotionTier,
+      activeSpecPerk: options?.activeSpecPerk,
+    });
+    priorCommittedCost += bCosts.upfrontCost;
+  }
+
   if (!isArtistUnlocked(artist)) {
     const req = checkArtistUnlockRequirements(artist, state);
     return {
@@ -207,6 +298,8 @@ export function canBookShow(
       reason: `${artist.name} todavía está bloqueado (${req.reason ?? 'no disponible'}).`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
@@ -216,6 +309,8 @@ export function canBookShow(
       reason: `${artist.name} ya se retiró de los escenarios.`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
@@ -225,6 +320,8 @@ export function canBookShow(
       reason: `${venue.name} está clausurado.`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
@@ -234,6 +331,8 @@ export function canBookShow(
       reason: `Requiere Escalafón ${minEscalafon} para alquilar un local "${venue.tier}".`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
@@ -243,15 +342,57 @@ export function canBookShow(
       reason: `${owner.name} no te alquila el local por alta hostilidad (${owner.rivalHostility}/100).`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
-  if (state.whiteCash < costs.upfrontCost) {
+  if (existing.some((b) => b.venueId === venue.id && b.day === targetDay)) {
     return {
       ok: false,
-      reason: `Necesitás $${costs.upfrontCost.toLocaleString('es-AR')} de inversión previa en blanco.`,
+      reason: `${venue.name} ya tiene una fecha programada ese ${SHOW_DAY_LABELS[targetDay]}.`,
       minEscalafon,
       upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
+    };
+  }
+
+  if (existing.some((b) => b.artistId === artist.id && b.day === targetDay)) {
+    return {
+      ok: false,
+      reason: `${artist.name} no puede tocar en dos fechas simultáneas el ${SHOW_DAY_LABELS[targetDay]}.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
+    };
+  }
+
+  const artistCountThisWeek = existing.filter((b) => b.artistId === artist.id).length;
+  if (artistCountThisWeek >= ARTIST_ECOSYSTEM_CONFIG.maxArtistWeeklyShows) {
+    return {
+      ok: false,
+      reason: `${artist.name} ya alcanzó el máximo de ${ARTIST_ECOSYSTEM_CONFIG.maxArtistWeeklyShows} presentaciones esta semana.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
+    };
+  }
+
+  const totalRequiredCash = priorCommittedCost + costs.upfrontCost;
+  if (state.whiteCash < totalRequiredCash) {
+    return {
+      ok: false,
+      reason:
+        priorCommittedCost > 0
+          ? `Capital de trabajo insuficiente para financiar todas las reservas previas ($${totalRequiredCash.toLocaleString('es-AR')} requeridos).`
+          : `Necesitás $${costs.upfrontCost.toLocaleString('es-AR')} de inversión previa en blanco.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
     };
   }
 
@@ -259,6 +400,8 @@ export function canBookShow(
     ok: true,
     minEscalafon,
     upfrontCost: costs.upfrontCost,
+    priorCommittedCost,
+    day: targetDay,
   };
 }
 
@@ -284,13 +427,15 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     rivalPressurePct = 0,
     sameCityShowsThisWeek = 1,
     activeSpecPerk = null,
+    day = 'viernes',
+    priorArtistShows,
   } = input;
 
   const clampedPriceFactor = Math.max(0.75, Math.min(1.4, ticketPriceFactor));
   const promoCfg = PROMOTION_TIERS[promotionTier] ?? PROMOTION_TIERS.none;
   const presaleCfg = PRESALE_STRATEGIES[presaleStrategy] ?? PRESALE_STRATEGIES.none;
 
-  // Stage A: Potential market (artist + city/venue taste + seasonality + live cityPulse)
+  // Stage A: Potential market (artist + city/venue taste + seasonality + live cityPulse + day + repeat decay)
   const cityTaste = city.gustos_musicales[artist.primaryGenre] ?? 35;
   const secondaryTaste = artist.secondaryGenre
     ? (city.gustos_musicales[artist.secondaryGenre] ?? 25)
@@ -312,6 +457,15 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   const trendMult = trendBonusApplied ? 1.1 : 1.0;
   const territorialPopularity = getArtistCityPopularity(artist, city.id);
   const territorialMult = getTerritorialMultiplier(artist, city.id);
+  const dayMultiplier = SHOW_DAY_DEMAND_MULT[day] ?? 1.0;
+  const repeatMultiplier = computeRepeatShowMultiplier(
+    artist,
+    city.id,
+    venue.id,
+    week,
+    priorArtistShows,
+  );
+  const repeatPenaltyPct = Math.round((1 - repeatMultiplier) * 100);
 
   const artistBaseAudience = 25 + Math.pow(artist.drawPower / 25, 2.75) * 35;
   const potentialMarket = Math.max(
@@ -324,7 +478,9 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
         freqFactor *
         cityDemandIndex *
         trendMult *
-        territorialMult,
+        territorialMult *
+        dayMultiplier *
+        repeatMultiplier,
     ),
   );
 
@@ -431,6 +587,11 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   );
 
   const highlights: string[] = [];
+  if (repeatPenaltyPct >= 8) {
+    highlights.push(
+      `Desgaste por repetición reciente de ${artist.name} (-${repeatPenaltyPct}% convocatoria).`,
+    );
+  }
   if (trendBonusApplied) {
     highlights.push(`Tendencia favorable: ${artist.primaryGenre} en alza en ${city.nombre} (+10%).`);
   }
@@ -471,10 +632,13 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     trendBonusApplied,
     territorialPopularity,
     territorialMult,
+    repeatMultiplier,
+    dayMultiplier,
   };
 
   return {
     week,
+    day,
     venueId: venue.id,
     venueName: venue.name,
     cityId: city.id,
@@ -499,6 +663,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     doorTickets,
     lostToCapacity,
     rivalPressurePct: effectiveRivalPressurePct,
+    repeatPenaltyPct: repeatPenaltyPct > 0 ? repeatPenaltyPct : undefined,
+    artistFatiguePct: undefined,
     upfrontCost,
     netProfit,
     venueHeatDelta,
@@ -515,7 +681,10 @@ function formatCompact(value: number): string {
 }
 
 export function resolveShow(input: ResolveShowInput): ShowReport {
-  const rng = createSeededRng(deriveSeed(input.rngSeed, input.week, `${input.venue.id}:luck`));
+  const scope = input.bookingSlotKey
+    ? `${input.venue.id}:${input.bookingSlotKey}:luck`
+    : `${input.venue.id}:luck`;
+  const rng = createSeededRng(deriveSeed(input.rngSeed, input.week, scope));
   const luckFactor = rollLuckFactor(rng, ECONOMY_CONFIG);
   return evaluateShowWithLuck(input, luckFactor);
 }
@@ -531,6 +700,7 @@ export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
     ownerTrust: input.ownerTrust,
     studiesCompleted: input.studiesCompleted,
     promotionTier: input.promotionTier,
+    activeSpecPerk: input.activeSpecPerk,
   });
 
   return {
@@ -545,6 +715,8 @@ export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
     cachetDiscountPct: costs.cachetDiscountPct,
     promotionCost: costs.promotionCost,
     rivalPressurePct: mid.rivalPressurePct ?? 0,
+    repeatPenaltyPct: mid.repeatPenaltyPct ?? 0,
+    artistFatiguePct: mid.artistFatiguePct ?? 0,
     cityDemandIndex: mid.funnel?.cityDemandIndex ?? 1,
     trendBonusApplied: mid.funnel?.trendBonusApplied ?? false,
     reachRate: mid.funnel?.reachRate ?? 1,

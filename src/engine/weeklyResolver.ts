@@ -12,6 +12,7 @@ import {
   getArtistCityPopularity,
   getCollabCost,
   getTourCost,
+  recordArtistRecentShow,
   recordArtistShowImpact,
 } from './artistEcosystem';
 import { isArtistUnlocked } from './artistUnlocks';
@@ -37,7 +38,12 @@ import { NPC_ALLIANCE_CONFIG, recordOwnerMemory } from './npcCompetition';
 import { evaluateEscalafonPromotion, getDominantSpecialization } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
 import { createSeededRng, deriveSeed, rollRange } from './rng';
-import { canBookShow, computeRivalPressurePct, resolveShow } from './showResolver';
+import {
+  canBookShow,
+  computeRivalPressurePct,
+  normalizeBookingDays,
+  resolveShow,
+} from './showResolver';
 import { runWorldEngineTick } from './worldEngine';
 
 const MAX_TRANSACTION_LOG = 180;
@@ -980,18 +986,27 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     rawBookings.push(decisions.showBooking);
   }
   const maxShows = getMaxWeeklyShows(state.escalafon, state.studiesCompleted);
-  const bookingsToRun = rawBookings.slice(0, maxShows);
-  const bookedArtistIds = new Set<string>();
-  const showReports: ShowReport[] = [];
-  let lastMainVenueLuck: number | null = null;
+  const normalizedBookings = normalizeBookingDays(rawBookings.slice(0, maxShows));
+  const domSpec = getDominantSpecialization(state);
+  const activeSpecPerk = domSpec.active ? domSpec.key : null;
 
-  bookingsToRun.forEach((booking, idx) => {
+  // Phase A: Pre-validate all queued bookings against pre-weekend cash, energy & day-slot conflicts
+  // so Show #1's box-office revenue CANNOT self-finance Show #2's upfront deposit!
+  const acceptedBookings: Array<
+    ShowBookingDecision & {
+      day: NonNullable<ShowBookingDecision['day']>;
+      cityId: string;
+    }
+  > = [];
+  let projectedEnergy = state.energy;
+
+  normalizedBookings.forEach((booking, idx) => {
     const venue = state.venues.find((v) => v.id === booking.venueId);
     const artist = state.artists.find((a) => a.id === booking.artistId);
     const city = venue ? getCityById(venue.cityId) : undefined;
     if (!venue || !artist || !city) return;
 
-    if (state.energy < ECONOMY_CONFIG.showEnergyCost) {
+    if (projectedEnergy < ECONOMY_CONFIG.showEnergyCost) {
       headlines.push({
         id: `hl_show_tired_${currentWeek}_${idx}`,
         week: currentWeek,
@@ -1003,8 +1018,12 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     }
 
     const promotionTier = booking.promotionTier ?? 'none';
-    const presaleStrategy = booking.presaleStrategy ?? 'none';
-    const check = canBookShow(state, venue, artist, { promotionTier });
+    const check = canBookShow(state, venue, artist, {
+      promotionTier,
+      day: booking.day,
+      existingBookings: acceptedBookings,
+      activeSpecPerk,
+    });
     if (!check.ok) {
       headlines.push({
         id: `hl_show_blocked_${currentWeek}_${idx}`,
@@ -1016,6 +1035,50 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       return;
     }
 
+    acceptedBookings.push({ ...booking, day: check.day ?? booking.day, cityId: city.id });
+    projectedEnergy = clamp(projectedEnergy - ECONOMY_CONFIG.showEnergyCost, 0, state.maxEnergy);
+  });
+
+  // Snapshot pre-weekend player hype & rep so Show #1 doesn't artificially inflate Show #2
+  const preWeekendHype = state.hype;
+  const preWeekendRep = state.reputacion;
+  const preWeekendCityShows = new Map<string, number>();
+  for (const ab of acceptedBookings) {
+    preWeekendCityShows.set(ab.cityId, (preWeekendCityShows.get(ab.cityId) ?? 0) + 1);
+  }
+
+  const bookedArtistIds = new Set<string>();
+  const showReports: ShowReport[] = [];
+  const pendingImpacts: Array<{
+    artistId: string;
+    cityId: string;
+    venueId: string;
+    attendance: number;
+    capacity: number;
+    occupancyRate: number;
+    promoHype: number;
+  }> = [];
+  const sameWeekArtistShows = new Map<
+    string,
+    Array<{
+      week: number;
+      cityId: string;
+      venueId: string;
+      attendance: number;
+      capacity: number;
+      soldOut: boolean;
+    }>
+  >();
+  let lastMainVenueLuck: number | null = null;
+
+  acceptedBookings.forEach((booking, idx) => {
+    const venue = state.venues.find((v) => v.id === booking.venueId);
+    const artist = state.artists.find((a) => a.id === booking.artistId);
+    const city = venue ? getCityById(venue.cityId) : undefined;
+    if (!venue || !artist || !city) return;
+
+    const promotionTier = booking.promotionTier ?? 'none';
+    const presaleStrategy = booking.presaleStrategy ?? 'none';
     const isOwned = state.ownedVenueIds.includes(venue.id);
     const owner = !isOwned ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
     const isSignedArtist = state.signedArtistIds.includes(artist.id);
@@ -1024,19 +1087,12 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         ? SPONSOR_CATALOG.find((s) => s.id === decisions.sponsorId) ?? null
         : null;
     const isExhausted = state.energy < 20;
-    const sameCityShowsThisWeek = bookingsToRun.filter((b) => {
-      const bv = state.venues.find((v) => v.id === b.venueId);
-      const ba = state.artists.find((a) => a.id === b.artistId);
-      return (
-        bv?.cityId === city.id &&
-        bv.status !== 'closed' &&
-        ba !== undefined &&
-        isArtistUnlocked(ba) &&
-        ba.stage !== 'retirado'
-      );
-    }).length;
+    const sameCityShowsThisWeek = preWeekendCityShows.get(city.id) ?? 1;
     const rivalPressurePct = computeRivalPressurePct(state, city.id, artist.primaryGenre);
-    const domSpec = getDominantSpecialization(state);
+    const priorSameWeek = sameWeekArtistShows.get(artist.id) ?? [];
+    const priorArtistShows = [...(artist.recentShows ?? []), ...priorSameWeek];
+    const bookingSlotKey =
+      idx === 0 && booking.day === 'viernes' ? undefined : `${booking.day}_${idx}`;
 
     const report = resolveShow({
       rngSeed: state.rngSeed,
@@ -1045,8 +1101,8 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       city,
       venue,
       artist,
-      playerHype: state.hype,
-      playerReputation: state.reputacion,
+      playerHype: preWeekendHype,
+      playerReputation: preWeekendRep,
       isOwnedByPlayer: isOwned,
       ticketPriceFactor: booking.ticketPriceFactor,
       isSignedArtist,
@@ -1059,25 +1115,40 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       cityPulse: state.cityPulse[city.id] ?? null,
       rivalPressurePct,
       sameCityShowsThisWeek,
-      activeSpecPerk: domSpec.active ? domSpec.key : null,
+      activeSpecPerk,
+      day: booking.day,
+      priorArtistShows,
+      bookingSlotKey,
     });
 
     bookedArtistIds.add(artist.id);
-    recordArtistShowImpact(artist, city.id, report.occupancyRate);
+    sameWeekArtistShows.set(artist.id, [
+      ...priorSameWeek,
+      {
+        week: currentWeek,
+        cityId: city.id,
+        venueId: venue.id,
+        attendance: report.attendance,
+        capacity: report.capacity,
+        soldOut: report.attendance >= report.capacity * 0.95,
+      },
+    ]);
+    pendingImpacts.push({
+      artistId: artist.id,
+      cityId: city.id,
+      venueId: venue.id,
+      attendance: report.attendance,
+      capacity: report.capacity,
+      occupancyRate: report.occupancyRate,
+      promoHype: (PROMOTION_TIERS[promotionTier] ?? PROMOTION_TIERS.none).hypeGain,
+    });
+
     state.energy = clamp(state.energy - ECONOMY_CONFIG.showEnergyCost, 0, state.maxEnergy);
     state.whiteCash += report.ticketRevenue + report.barRevenue + (report.sponsorBonus ?? 0);
     const promoCost = report.promotionCost ?? 0;
     const costs = report.rentCost + report.securityCost + report.artistCachet + promoCost;
     state.whiteCash -= costs;
     venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
-    const promoHype = (PROMOTION_TIERS[promotionTier] ?? PROMOTION_TIERS.none).hypeGain;
-    state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2) + promoHype, 0, 100);
-    state.reputacion = clamp(state.reputacion + (report.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
-    state.specialization.idolo = clamp(
-      state.specialization.idolo + (report.occupancyRate >= 0.7 ? 5 : 2),
-      0,
-      100,
-    );
     state.lastShowReport = report;
     showReports.push(report);
 
@@ -1131,9 +1202,36 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       week: currentWeek,
       cityId: city.id,
       severity: report.netProfit >= 0 ? 'oportunidad' : 'alerta',
-      text: `Fecha en ${venue.name}: ${report.attendance}/${report.capacity} pers., balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
+      text: `Fecha (${booking.day}) en ${venue.name}: ${report.attendance}/${report.capacity} pers., balance ${report.netProfit >= 0 ? '+' : ''}$${report.netProfit.toLocaleString('es-AR')} (suerte ${report.luckFactor.toFixed(2)}x).`,
     });
   });
+
+  // Apply deferred post-weekend artist popularity/loyalty/recentShows & player hype/rep updates
+  for (const impact of pendingImpacts) {
+    const artist = state.artists.find((a) => a.id === impact.artistId);
+    if (artist) {
+      recordArtistShowImpact(artist, impact.cityId, impact.occupancyRate);
+      recordArtistRecentShow(artist, {
+        week: currentWeek,
+        cityId: impact.cityId,
+        venueId: impact.venueId,
+        attendance: impact.attendance,
+        capacity: impact.capacity,
+        soldOut: impact.attendance >= impact.capacity * 0.95,
+      });
+    }
+    state.hype = clamp(
+      state.hype + (impact.occupancyRate >= 0.7 ? 5 : 2) + impact.promoHype,
+      0,
+      100,
+    );
+    state.reputacion = clamp(state.reputacion + (impact.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
+    state.specialization.idolo = clamp(
+      state.specialization.idolo + (impact.occupancyRate >= 0.7 ? 5 : 2),
+      0,
+      100,
+    );
+  }
   state.lastWeekShowReports = showReports;
 
   // Passive royalties from signed artists NOT booked by player this week

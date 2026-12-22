@@ -8,6 +8,9 @@ import {
   NPC_ALLIANCE_CONFIG,
   PRESALE_STRATEGIES,
   PROMOTION_TIERS,
+  SHOW_DAY_DEMAND_MULT,
+  SHOW_DAY_LABELS,
+  SHOW_DAY_ORDER,
   SHOW_MIN_ESCALAFON_BY_TIER,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
@@ -32,11 +35,12 @@ import {
   getTourCost,
   isArtistUnlocked,
   isArtistVisibleToPlayer,
+  pickNextFreeShowDay,
   runAllBotSimulations,
   type BotProfileSummary,
 } from '../engine';
 import type { StagedDecisions } from '../store/useGameStore';
-import type { GameState, PresaleStrategy, PromotionTier, StudyTrack } from '../types';
+import type { GameState, PresaleStrategy, PromotionTier, ShowDay, StudyTrack } from '../types';
 import {
   archetypeLabel,
   formatARS,
@@ -1074,6 +1078,7 @@ function FechaView({
 
   const [draftVenueId, setDraftVenueId] = useState<string>(venues[0]?.id ?? '');
   const [draftArtistId, setDraftArtistId] = useState<string>(firstUnlockedArtist?.id ?? '');
+  const [draftDay, setDraftDay] = useState<ShowDay>(() => pickNextFreeShowDay(bookings));
   const [draftPromotion, setDraftPromotion] = useState<PromotionTier>('none');
   const [draftPresale, setDraftPresale] = useState<PresaleStrategy>('none');
   const [draftPriceFactor, setDraftPriceFactor] = useState<number>(1.0);
@@ -1097,9 +1102,33 @@ function FechaView({
     selectedArtist?.primaryGenre,
   );
 
+  // Project prior shows for selected artist including already-queued bookings this week
+  const projectedPriorArtistShows = selectedArtist
+    ? [
+        ...(selectedArtist.recentShows ?? []),
+        ...bookings
+          .filter((b) => b.artistId === selectedArtist.id)
+          .map((b) => {
+            const bv = game.venues.find((v) => v.id === b.venueId);
+            return {
+              week: game.week,
+              cityId: bv?.cityId ?? game.activeCityId,
+              venueId: b.venueId,
+              attendance: bv?.capacity ?? 0,
+              capacity: bv?.capacity ?? 1,
+              soldOut: false,
+            };
+          }),
+      ]
+    : undefined;
+
   const bookCheck =
     selectedVenue && selectedArtist
-      ? canBookShow(game, selectedVenue, selectedArtist, { promotionTier: draftPromotion })
+      ? canBookShow(game, selectedVenue, selectedArtist, {
+          promotionTier: draftPromotion,
+          day: draftDay,
+          existingBookings: bookings,
+        })
       : null;
 
   const forecast =
@@ -1124,6 +1153,8 @@ function FechaView({
           cityPulse: game.cityPulse[city.id] ?? null,
           rivalPressurePct,
           sameCityShowsThisWeek: sameCityShowsCount,
+          day: draftDay,
+          priorArtistShows: projectedPriorArtistShows,
         })
       : null;
 
@@ -1134,12 +1165,14 @@ function FechaView({
       {
         venueId: selectedVenue.id,
         artistId: selectedArtist.id,
+        day: draftDay,
         ticketPriceFactor: draftPriceFactor,
         promotionTier: draftPromotion,
         presaleStrategy: draftPresale,
       },
     ];
     onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
+    setDraftDay(pickNextFreeShowDay(next));
     if (next.length >= maxShows) onDone();
   };
 
@@ -1161,6 +1194,7 @@ function FechaView({
             const v = game.venues.find((x) => x.id === b.venueId);
             const a = game.artists.find((x) => x.id === b.artistId);
             const tags: string[] = [];
+            if (b.day) tags.push(SHOW_DAY_LABELS[b.day]);
             if (b.promotionTier && b.promotionTier !== 'none') {
               tags.push(PROMOTION_TIERS[b.promotionTier]?.label ?? b.promotionTier);
             }
@@ -1171,7 +1205,7 @@ function FechaView({
               tags.push(`${Math.round(b.ticketPriceFactor * 100)}%`);
             }
             return (
-              <div key={`${b.venueId}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
+              <div key={`${b.venueId}-${b.day ?? i}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
                 <span className="font-bold truncate">
                   #{i + 1} {a?.name ?? b.artistId} @ {v?.name ?? b.venueId}
                   {tags.length > 0 ? ` (${tags.join(' · ')})` : ''}
@@ -1236,15 +1270,42 @@ function FechaView({
                 const signed = game.signedArtistIds.includes(a.id);
                 const unlocked = isArtistUnlocked(a);
                 const lockHint = !unlocked ? ` · [Bloq: ${formatArtistUnlockHint(a, game.owners)}]` : '';
+                const energyTag = unlocked ? ` · ⚡${a.energy ?? 100}%` : '';
                 return (
                   <option key={a.id} value={a.id}>
                     {signed ? '★ ' : ''}
                     {!unlocked ? '🔒 ' : ''}
-                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)}){lockHint}
+                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)}){energyTag}
+                    {lockHint}
                   </option>
                 );
               })}
             </select>
+          </div>
+
+          <div>
+            <span className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+              3. Día de la fecha
+            </span>
+            <div className="grid grid-cols-3 gap-1">
+              {SHOW_DAY_ORDER.map((day) => {
+                const multPct = Math.round((SHOW_DAY_DEMAND_MULT[day] - 1) * 100);
+                const tag = multPct === 0 ? '' : multPct > 0 ? ` (+${multPct}%)` : ` (${multPct}%)`;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => setDraftDay(day)}
+                    className={`win95-btn py-1 text-[10px] font-bold ${
+                      draftDay === day ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {SHOW_DAY_LABELS[day]}
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -1331,7 +1392,12 @@ function FechaView({
             <div className="win95-inset p-2 space-y-1.5">
               <div className="flex justify-between font-bold text-[11px]">
                 <span>Inversión previa</span>
-                <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
+                <span className="font-mono-num text-[#111624]">
+                  {formatARS(forecast.upfrontCost)}
+                  {(bookCheck?.priorCommittedCost ?? 0) > 0
+                    ? ` (acum. ${formatARS((bookCheck?.priorCommittedCost ?? 0) + forecast.upfrontCost)})`
+                    : ''}
+                </span>
               </div>
               <div className="grid grid-cols-3 gap-1 text-center font-mono-num text-[9px]">
                 <div className="bg-[#f1f5f9] border border-[#94a3b8] px-1 py-0.5">
@@ -1361,6 +1427,8 @@ function FechaView({
                 {forecast.trendBonusApplied ? ' (tendencia +10%)' : ''} · Pop. local{' '}
                 {forecast.territorialPopularity}% · Alcance {Math.round(forecast.reachRate * 100)}% · Rival -
                 {forecast.rivalPressurePct}% · Afinidad {Math.round(forecast.genreAffinity * 100)}%
+                {forecast.repeatPenaltyPct > 0 ? ` · Desgaste rep. -${forecast.repeatPenaltyPct}%` : ''}
+                {forecast.artistFatiguePct > 0 ? ` · Fatiga art. -${forecast.artistFatiguePct}%` : ''}
                 {forecast.rentDiscountPct > 0 ? ` · Alq -${forecast.rentDiscountPct}%` : ''}
                 {forecast.cachetDiscountPct > 0 ? ` · Caché -${forecast.cachetDiscountPct}%` : ''}
               </div>
