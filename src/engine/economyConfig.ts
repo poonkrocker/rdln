@@ -36,6 +36,9 @@ export interface EconomyConfig {
   accountantWeeklyRetainer: number;
   securityWeeklyCostPerLevel: number;
   recoveryFloorCalleMin: number;
+  ownedVenueWeeklyUpkeepByTier: Record<VenueTier, number>;
+  venueMaintenanceCost: number;
+  venueMaintenanceConditionGain: number;
 }
 
 export interface ConcessionConfig {
@@ -161,6 +164,14 @@ export const ECONOMY_CONFIG: EconomyConfig = {
   accountantWeeklyRetainer: 85_000,
   securityWeeklyCostPerLevel: 95_000,
   recoveryFloorCalleMin: 10,
+  ownedVenueWeeklyUpkeepByTier: {
+    micro: 45_000,
+    small: 125_000,
+    medium: 310_000,
+    large: 780_000,
+  },
+  venueMaintenanceCost: 140_000,
+  venueMaintenanceConditionGain: 14,
 };
 
 /**

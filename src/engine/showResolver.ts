@@ -208,7 +208,7 @@ export function computeShowCosts(
   else if (options?.secondarySpecPerk === 'magnate') rentMult *= 0.96;
 
   const baseRent = isOwnedByPlayer
-    ? ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.22
+    ? ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.38
     : ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] *
       venue.rentIndex *
       city.economia.costo_alquiler;
@@ -626,7 +626,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     clampedPriceFactor;
   const presaleTicketPrice = baseTicketPrice * presaleCfg.priceMult;
 
-  const ticketShare = isOwnedByPlayer ? 0.8 : 0.55;
+  const ticketShare = isOwnedByPlayer ? 0.72 : 0.55;
   const ticketRevenue = Math.round(
     (presaleTickets * presaleTicketPrice + doorTickets * baseTicketPrice) * ticketShare,
   );
@@ -645,7 +645,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
 
   const barGross = Math.round(effectiveBarAttendees * spendPerHead);
   const barOverflowLoss = Math.round(overflowBarAttendees * 0.45 * spendPerHead * ECONOMY_CONFIG.barMarginRatio);
-  const playerBarShare = isOwnedByPlayer ? 1.0 : 0.15;
+  const playerBarShare = isOwnedByPlayer ? 0.8 : 0.15;
   const barRevenue = Math.round(barGross * ECONOMY_CONFIG.barMarginRatio * playerBarShare);
 
   const { rentCost, securityCost, artistCachet, promotionCost, upfrontCost } = computeShowCosts(

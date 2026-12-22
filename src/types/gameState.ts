@@ -266,6 +266,7 @@ export interface WeeklyDecisions {
   purchaseVenueId?: string | null;
   purchaseLotId?: string | null;
   investPermitLotId?: string | null;
+  maintainVenueId?: string | null;
   payDebtAmount?: number;
   takeLoanAmount?: number;
   enrollStudyId?: string | null;

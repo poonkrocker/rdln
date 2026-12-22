@@ -573,12 +573,28 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         artist.energy = clamp((artist.energy ?? 100) - ARTIST_ECOSYSTEM_CONFIG.tourArtistEnergyCost, 0, 100);
         const pulse = state.cityPulse[targetCity.id];
         const trendMult = pulse?.activeTrend === artist.primaryGenre ? 1.25 : 1.0;
+        const tourRng = createSeededRng(
+          deriveSeed(state.rngSeed, currentWeek, `tour_${artist.id}_${targetCity.id}`),
+        );
+        const tasteFactor =
+          0.75 + ((targetCity.gustos_musicales[artist.primaryGenre] ?? 40) / 100) * 0.45;
+        const popFactor = 0.85 + (getArtistCityPopularity(artist, targetCity.id) / 100) * 0.3;
+        const demandFactor = pulse?.demandIndex ?? 1.0;
+        const luck = rollRange(tourRng, 0.82, 1.22);
         const gross = Math.round(
-          artist.cachet * ARTIST_ECOSYSTEM_CONFIG.tourGrossRatio * trendMult,
+          artist.cachet * 0.44 * tasteFactor * popFactor * demandFactor * trendMult * luck,
         );
         state.whiteCash += gross;
         artist.lastTourWeek = currentWeek;
         artist.showsPlayed = (artist.showsPlayed ?? 0) + 1;
+        recordArtistRecentShow(artist, {
+          week: currentWeek,
+          cityId: targetCity.id,
+          venueId: `tour_${targetCity.id}`,
+          attendance: Math.round(250 * tasteFactor * popFactor * luck),
+          capacity: 300,
+          soldOut: luck >= 1.15 && demandFactor >= 1.05,
+        });
         artist.popularityByCity = {
           ...(artist.popularityByCity ?? {}),
           [targetCity.id]: clamp(
@@ -597,31 +613,39 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
           category: 'show_taquilla',
           amount: gross - tourCost,
           currency: 'white',
-          cause: `Gira de ${artist.name} por ${targetCity.nombre}`,
+          cause: `Gira de ${artist.name} por ${targetCity.nombre} (suerte ${luck.toFixed(2)}x)`,
         });
         headlines.push({
           id: `hl_tour_${artist.id}_${currentWeek}`,
           week: currentWeek,
           cityId: targetCity.id,
-          severity: 'oportunidad',
-          text: `${artist.name} giró por ${targetCity.nombre}: +${ARTIST_ECOSYSTEM_CONFIG.tourPopularityGain} pop. territorial.`,
+          severity: gross >= tourCost ? 'oportunidad' : 'info',
+          text: `${artist.name} giró por ${targetCity.nombre} (${gross >= tourCost ? '+' : ''}$${(gross - tourCost).toLocaleString('es-AR')}, +${ARTIST_ECOSYSTEM_CONFIG.tourPopularityGain} pop.).`,
         });
       }
     }
   }
 
-  // Phase 2: Collaboration / joint single between two active unlocked artists
+  // Phase 2: Collaboration / joint single between two active unlocked artists (with cooldown)
   if (decisions.collabArtistIds && decisions.collabArtistIds[0] !== decisions.collabArtistIds[1]) {
     const [idA, idB] = decisions.collabArtistIds;
     const artA = state.artists.find((a) => a.id === idA);
     const artB = state.artists.find((a) => a.id === idB);
+    const aOnCooldown =
+      typeof artA?.lastCollabWeek === 'number' &&
+      currentWeek - artA.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks;
+    const bOnCooldown =
+      typeof artB?.lastCollabWeek === 'number' &&
+      currentWeek - artB.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks;
     if (
       artA &&
       artB &&
       isArtistUnlocked(artA) &&
       isArtistUnlocked(artB) &&
       artA.stage !== 'retirado' &&
-      artB.stage !== 'retirado'
+      artB.stage !== 'retirado' &&
+      !aOnCooldown &&
+      !bOnCooldown
     ) {
       const collabCost = getCollabCost(artA, artB, state.signedArtistIds);
       if (
@@ -634,6 +658,8 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
           0,
           state.maxEnergy,
         );
+        artA.lastCollabWeek = currentWeek;
+        artB.lastCollabWeek = currentWeek;
         for (const [primary, other] of [
           [artA, artB],
           [artB, artA],
@@ -858,6 +884,43 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         cityId: ownedVenue.cityId,
         severity: 'oportunidad',
         text: `${ownedVenue.name} consiguió habilitación definitiva.`,
+      });
+    }
+  }
+
+  // Maintenance / repair on owned venue
+  if (decisions.maintainVenueId) {
+    const ownedVenue = state.venues.find(
+      (v) => v.id === decisions.maintainVenueId && state.ownedVenueIds.includes(v.id),
+    );
+    if (
+      ownedVenue &&
+      ownedVenue.condition < 100 &&
+      state.whiteCash >= ECONOMY_CONFIG.venueMaintenanceCost
+    ) {
+      state.whiteCash -= ECONOMY_CONFIG.venueMaintenanceCost;
+      ownedVenue.condition = clamp(
+        ownedVenue.condition + ECONOMY_CONFIG.venueMaintenanceConditionGain,
+        0,
+        100,
+      );
+      if (ownedVenue.status === 'struggling' && ownedVenue.condition >= 60) {
+        ownedVenue.status = 'open';
+      }
+      addTx({
+        origin: 'caja_blanca',
+        destination: 'mantenimiento_local',
+        category: 'show_costos',
+        amount: -ECONOMY_CONFIG.venueMaintenanceCost,
+        currency: 'white',
+        cause: `Mantenimiento y sonido de ${ownedVenue.name} (cond. ${ownedVenue.condition}%)`,
+      });
+      headlines.push({
+        id: `hl_maintain_${ownedVenue.id}_${currentWeek}`,
+        week: currentWeek,
+        cityId: ownedVenue.cityId,
+        severity: 'info',
+        text: `Puesta a punto en ${ownedVenue.name} (estado ahora ${ownedVenue.condition}%).`,
       });
     }
   }
@@ -1165,6 +1228,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const costs = report.rentCost + report.securityCost + report.artistCachet + promoCost;
     state.whiteCash -= costs;
     venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
+    venue.condition = clamp(venue.condition - (report.occupancyRate >= 0.75 ? 3 : 2), 25, 100);
     state.lastShowReport = report;
     showReports.push(report);
 
@@ -1372,6 +1436,29 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       currency: 'white',
       cause: `Equipo de seguridad nivel ${state.securityLevel}`,
     });
+  }
+
+  // Owned-venue fixed weekly upkeep (+15% progressive empire overhead per extra venue, -18% with accountant)
+  if (state.ownedVenueIds.length > 0) {
+    let rawUpkeep = 0;
+    state.ownedVenueIds.forEach((vid, idx) => {
+      const v = state.venues.find((x) => x.id === vid);
+      if (!v) return;
+      const baseUpkeep = ECONOMY_CONFIG.ownedVenueWeeklyUpkeepByTier[v.tier] ?? 125_000;
+      rawUpkeep += baseUpkeep * (1 + idx * 0.15);
+    });
+    if (rawUpkeep > 0) {
+      const finalUpkeep = Math.round(rawUpkeep * (state.hasAccountant ? 0.82 : 1));
+      state.whiteCash -= finalUpkeep;
+      addTx({
+        origin: 'caja_blanca',
+        destination: 'estructura_locales',
+        category: 'staff',
+        amount: -finalUpkeep,
+        currency: 'white',
+        cause: `Estructura fija y mantenimiento municipal de ${state.ownedVenueIds.length} local(es)${state.hasAccountant ? ' (-18% contador)' : ''}`,
+      });
+    }
   }
 
   // Living expenses: paid from blackCash first when available (no absurd laundering needed for groceries!)

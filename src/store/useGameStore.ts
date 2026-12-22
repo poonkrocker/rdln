@@ -50,6 +50,7 @@ const DEFAULT_STAGED: StagedDecisions = {
   purchaseVenueId: null,
   purchaseLotId: null,
   investPermitLotId: null,
+  maintainVenueId: null,
   payDebtAmount: 0,
   takeLoanAmount: 0,
   enrollStudyId: null,

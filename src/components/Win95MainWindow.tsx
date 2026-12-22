@@ -125,9 +125,17 @@ export function Win95MainWindow({
       staged.buyBarConcession ||
       staged.purchaseVenueId ||
       staged.purchaseLotId ||
+      staged.investPermitLotId ||
+      staged.maintainVenueId ||
       staged.signArtistId ||
       staged.unlockSponsorId ||
-      staged.inviteOwnerId,
+      staged.inviteOwnerId ||
+      staged.sabotageOwnerId ||
+      staged.mendRelationOwnerId ||
+      staged.allyOwnerId ||
+      staged.tourArtistId ||
+      staged.collabArtistIds ||
+      staged.scoutArtist,
   );
   const goalSaveEnergy = energyAvailable >= 2 || staged.restThisWeek;
 
@@ -169,10 +177,47 @@ export function Win95MainWindow({
       onClear: () => onUpdateStaged({ inviteOwnerId: null }),
     });
   }
+  if (staged.mendRelationOwnerId) {
+    queuedChips.push({
+      label: 'Tregua',
+      onClear: () => onUpdateStaged({ mendRelationOwnerId: null }),
+    });
+  }
+  if (staged.sabotageOwnerId) {
+    queuedChips.push({
+      label: 'Apretar rival',
+      onClear: () => onUpdateStaged({ sabotageOwnerId: null }),
+    });
+  }
+  if (staged.allyOwnerId) {
+    queuedChips.push({
+      label: 'Alianza',
+      onClear: () => onUpdateStaged({ allyOwnerId: null }),
+    });
+  }
   if (staged.signArtistId) {
     queuedChips.push({
       label: 'Firmar artista',
       onClear: () => onUpdateStaged({ signArtistId: null }),
+    });
+  }
+  if (staged.tourArtistId && staged.tourTargetCityId) {
+    const tc = getCityById(staged.tourTargetCityId);
+    queuedChips.push({
+      label: `Gira: ${tc?.nombre ?? staged.tourTargetCityId}`,
+      onClear: () => onUpdateStaged({ tourArtistId: null, tourTargetCityId: null }),
+    });
+  }
+  if (staged.collabArtistIds) {
+    queuedChips.push({
+      label: 'Colaboración',
+      onClear: () => onUpdateStaged({ collabArtistIds: null }),
+    });
+  }
+  if (staged.scoutArtist) {
+    queuedChips.push({
+      label: 'Scouting',
+      onClear: () => onUpdateStaged({ scoutArtist: false }),
     });
   }
   if (staged.unlockSponsorId) {
@@ -191,6 +236,18 @@ export function Win95MainWindow({
     queuedChips.push({
       label: 'Comprar local/lote',
       onClear: () => onUpdateStaged({ purchaseVenueId: null, purchaseLotId: null }),
+    });
+  }
+  if (staged.investPermitLotId) {
+    queuedChips.push({
+      label: 'Habilitar local',
+      onClear: () => onUpdateStaged({ investPermitLotId: null }),
+    });
+  }
+  if (staged.maintainVenueId) {
+    queuedChips.push({
+      label: 'Mantener local',
+      onClear: () => onUpdateStaged({ maintainVenueId: null }),
     });
   }
   if (staged.travelToCityId) {
@@ -255,8 +312,12 @@ export function Win95MainWindow({
                     staged.inviteOwnerId ||
                       staged.mendRelationOwnerId ||
                       staged.sabotageOwnerId ||
+                      staged.allyOwnerId ||
                       staged.unlockSponsorId ||
                       staged.signArtistId ||
+                      staged.tourArtistId ||
+                      staged.collabArtistIds ||
+                      staged.scoutArtist ||
                       staged.travelToCityId ||
                       staged.toggleLawyer ||
                       staged.toggleAccountant,
@@ -288,6 +349,7 @@ export function Win95MainWindow({
                       staged.purchaseVenueId ||
                       staged.purchaseLotId ||
                       staged.investPermitLotId ||
+                      staged.maintainVenueId ||
                       staged.launderAmount ||
                       staged.takeLoanAmount ||
                       staged.payDebtAmount,
@@ -900,35 +962,91 @@ function ContactosView({
           {staged.scoutArtist ? 'Scouting ✓' : `Scouting ${formatARS(ARTIST_ECOSYSTEM_CONFIG.scoutCost)} · 1⚡`}
         </button>
       </div>
-      {myRoster.length > 0 && (
-        <div className="win95-inset p-2 space-y-1.5 bg-[#dcfce7]">
-          {myRoster.map((a) => {
-            const localPop = getArtistCityPopularity(a, game.activeCityId);
-            const otherCity = cities.find((c) => c.id !== game.activeCityId) ?? cities[0];
-            const onTourCooldown =
-              typeof a.lastTourWeek === 'number' &&
-              game.week - a.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
-            const tourCost = getTourCost(a);
-            const tourQueued = staged.tourArtistId === a.id;
-            return (
-              <div key={a.id} className="space-y-0.5 border-b border-dashed border-[#86efac] last:border-b-0 pb-1 last:pb-0">
-                <div className="flex justify-between text-[10px] font-bold">
-                  <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
-                  <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
-                </div>
-                <div className="flex justify-between items-center text-[9px] text-[#14532d] font-mono-num gap-1">
-                  <span>
-                    Pop. {localPop}% · Leal {a.fanLoyalty ?? 50}%
-                    {typeof a.contractWeeksLeft === 'number' ? ` · ${a.contractWeeksLeft}s` : ''}
-                  </span>
-                  {otherCity && (
+      {myRoster.length > 0 && (() => {
+        const otherCities = cities.filter((c) => c.id !== game.activeCityId);
+        const defaultTourCity = otherCities[0] ?? cities[0]!;
+        const chosenTourCityId =
+          staged.tourTargetCityId && staged.tourTargetCityId !== game.activeCityId
+            ? staged.tourTargetCityId
+            : defaultTourCity.id;
+        const primaryArtist = myRoster[0]!;
+        const partnerArtist =
+          myRoster[1] ??
+          game.artists.find(
+            (a) =>
+              a.id !== primaryArtist.id &&
+              isArtistUnlocked(a) &&
+              a.stage !== 'retirado' &&
+              a.homeCityId === game.activeCityId,
+          );
+        const collabCost = partnerArtist
+          ? getCollabCost(primaryArtist, partnerArtist, game.signedArtistIds)
+          : 0;
+        const collabOnCooldown = partnerArtist
+          ? (typeof primaryArtist.lastCollabWeek === 'number' &&
+              game.week - primaryArtist.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks) ||
+            (typeof partnerArtist.lastCollabWeek === 'number' &&
+              game.week - partnerArtist.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks)
+          : false;
+        const collabQueued = Boolean(
+          partnerArtist &&
+            staged.collabArtistIds?.[0] === primaryArtist.id &&
+            staged.collabArtistIds?.[1] === partnerArtist.id,
+        );
+
+        return (
+          <div className="win95-inset p-2 space-y-1.5 bg-[#dcfce7]">
+            {otherCities.length > 1 && (
+              <div className="flex items-center justify-between gap-1 text-[9px]">
+                <span className="font-bold text-[#14532d]">Destino gira:</span>
+                <select
+                  aria-label="Ciudad destino de gira"
+                  className="win95-inset px-1 py-0.5 text-[9px] font-bold bg-white"
+                  value={chosenTourCityId}
+                  onChange={(e) => {
+                    const nextCityId = e.target.value as GameState['activeCityId'];
+                    onUpdateStaged(
+                      staged.tourArtistId
+                        ? { tourTargetCityId: nextCityId }
+                        : { tourTargetCityId: nextCityId },
+                    );
+                  }}
+                >
+                  {otherCities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre} ({game.cityPulse[c.id]?.demandIndex.toFixed(2) ?? '1.00'}x)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {myRoster.map((a) => {
+              const localPop = getArtistCityPopularity(a, game.activeCityId);
+              const targetCity = cities.find((c) => c.id === chosenTourCityId) ?? defaultTourCity;
+              const onTourCooldown =
+                typeof a.lastTourWeek === 'number' &&
+                game.week - a.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
+              const tourTired = (a.energy ?? 100) < ARTIST_ECOSYSTEM_CONFIG.minEnergyToBook;
+              const tourCost = getTourCost(a);
+              const tourQueued = staged.tourArtistId === a.id;
+              return (
+                <div key={a.id} className="space-y-0.5 border-b border-dashed border-[#86efac] last:border-b-0 pb-1 last:pb-0">
+                  <div className="flex justify-between text-[10px] font-bold">
+                    <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
+                    <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
+                  </div>
+                  <div className="flex justify-between items-center text-[9px] text-[#14532d] font-mono-num gap-1">
+                    <span>
+                      Pop. {localPop}% · Leal {a.fanLoyalty ?? 50}% · ⚡{a.energy ?? 100}%
+                      {typeof a.contractWeeksLeft === 'number' ? ` · ${a.contractWeeksLeft}s` : ''}
+                    </span>
                     <button
                       type="button"
-                      disabled={onTourCooldown || game.whiteCash < tourCost}
+                      disabled={onTourCooldown || tourTired || game.whiteCash < tourCost}
                       onClick={() =>
                         onUpdateStaged({
                           tourArtistId: tourQueued ? null : a.id,
-                          tourTargetCityId: tourQueued ? null : otherCity.id,
+                          tourTargetCityId: tourQueued ? null : targetCity.id,
                         })
                       }
                       className={`win95-btn px-1.5 py-0.5 text-[9px] font-bold ${
@@ -937,36 +1055,38 @@ function ContactosView({
                     >
                       {onTourCooldown
                         ? 'En descanso'
-                        : tourQueued
-                          ? 'Gira ✓'
-                          : `Gira ${otherCity.nombre.slice(0, 6)} · 1⚡`}
+                        : tourTired
+                          ? 'Sin energ.'
+                          : tourQueued
+                            ? `Gira ${targetCity.nombre.slice(0, 5)} ✓`
+                            : `Gira ${targetCity.nombre.slice(0, 6)} · 1⚡`}
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-          {myRoster.length >= 2 && (
-            <button
-              type="button"
-              disabled={game.whiteCash < getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds)}
-              onClick={() => {
-                const pair: [string, string] = [myRoster[0]!.id, myRoster[1]!.id];
-                const queued =
-                  staged.collabArtistIds?.[0] === pair[0] && staged.collabArtistIds?.[1] === pair[1];
-                onUpdateStaged({ collabArtistIds: queued ? null : pair });
-              }}
-              className={`win95-btn w-full py-1 text-[9px] font-bold ${
-                staged.collabArtistIds ? 'win95-btn-active' : ''
-              }`}
-            >
-              {staged.collabArtistIds
-                ? `Colab lista ✓ (${myRoster[0]!.name} × ${myRoster[1]!.name})`
-                : `Lanzar colab: ${myRoster[0]!.name} × ${myRoster[1]!.name} (${formatARS(getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds))}) · 1⚡`}
-            </button>
-          )}
-        </div>
-      )}
+              );
+            })}
+            {partnerArtist && (
+              <button
+                type="button"
+                disabled={collabOnCooldown || game.whiteCash < collabCost}
+                onClick={() => {
+                  const pair: [string, string] = [primaryArtist.id, partnerArtist.id];
+                  onUpdateStaged({ collabArtistIds: collabQueued ? null : pair });
+                }}
+                className={`win95-btn w-full py-1 text-[9px] font-bold ${
+                  collabQueued ? 'win95-btn-active' : ''
+                }`}
+              >
+                {collabOnCooldown
+                  ? `Colab en cooldown (${ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks} sem.)`
+                  : collabQueued
+                    ? `Colab lista ✓ (${primaryArtist.name} × ${partnerArtist.name})`
+                    : `Lanzar colab: ${primaryArtist.name} × ${partnerArtist.name} (${formatARS(collabCost)}) · 1⚡`}
+              </button>
+            )}
+          </div>
+        );
+      })()}
       {freeAgents.map((a) => {
         const signCost = getArtistSigningCost(a, game.studiesCompleted);
         const queued = staged.signArtistId === a.id;
@@ -1604,34 +1724,78 @@ function BarraView({
 
       {venues.map((v) => {
         const owned = game.ownedVenueIds.includes(v.id);
+        const maintainQueued = staged.maintainVenueId === v.id;
+        const permitQueued = staged.investPermitLotId === v.id;
         return (
-          <div key={v.id} className="win95-inset p-2 flex justify-between items-center gap-2">
-            <div className="min-w-0">
-              <div className="font-bold truncate">
-                {owned ? '★ ' : ''}
-                {v.name}
+          <div key={v.id} className="win95-inset p-2 flex flex-col gap-1.5">
+            <div className="flex justify-between items-center gap-2">
+              <div className="min-w-0">
+                <div className="font-bold truncate">
+                  {owned ? '★ ' : ''}
+                  {v.name}
+                </div>
+                <div className="text-[10px] text-[#424d66]">
+                  {v.neighborhood} · {venueStatusLabel(v.status)} · {permitLabel(v.permitStatus)}
+                  {owned ? ` · Cond. ${v.condition}%` : ` · ${formatARS(v.salePrice)}`}
+                </div>
               </div>
-              <div className="text-[10px] text-[#424d66]">
-                {v.neighborhood} · {venueStatusLabel(v.status)} · {permitLabel(v.permitStatus)} ·{' '}
-                {formatARS(v.salePrice)}
-              </div>
+              {!owned && (
+                <button
+                  type="button"
+                  disabled={game.whiteCash < v.salePrice}
+                  onClick={() =>
+                    onUpdateStaged({
+                      purchaseVenueId: staged.purchaseVenueId === v.id ? null : v.id,
+                      purchaseLotId: null,
+                    })
+                  }
+                  className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                    staged.purchaseVenueId === v.id ? 'win95-btn-active' : ''
+                  }`}
+                >
+                  {staged.purchaseVenueId === v.id ? 'Elegido ✓' : 'Comprar'}
+                </button>
+              )}
             </div>
-            {!owned && (
-              <button
-                type="button"
-                disabled={game.whiteCash < v.salePrice}
-                onClick={() =>
-                  onUpdateStaged({
-                    purchaseVenueId: staged.purchaseVenueId === v.id ? null : v.id,
-                    purchaseLotId: null,
-                  })
-                }
-                className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
-                  staged.purchaseVenueId === v.id ? 'win95-btn-active' : ''
-                }`}
-              >
-                {staged.purchaseVenueId === v.id ? 'Elegido ✓' : 'Comprar'}
-              </button>
+            {owned && (v.condition < 90 || v.permitStatus !== 'approved') && (
+              <div className="flex gap-1">
+                {v.condition < 90 && (
+                  <button
+                    type="button"
+                    disabled={game.whiteCash < ECONOMY_CONFIG.venueMaintenanceCost}
+                    onClick={() =>
+                      onUpdateStaged({
+                        maintainVenueId: maintainQueued ? null : v.id,
+                      })
+                    }
+                    className={`win95-btn flex-1 py-1 text-[9px] font-bold ${
+                      maintainQueued ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {maintainQueued
+                      ? 'Mantenimiento ✓'
+                      : `Mantener (${formatARS(ECONOMY_CONFIG.venueMaintenanceCost)})`}
+                  </button>
+                )}
+                {v.permitStatus !== 'approved' && (
+                  <button
+                    type="button"
+                    disabled={game.whiteCash < ECONOMY_CONFIG.permitInvestmentCost}
+                    onClick={() =>
+                      onUpdateStaged({
+                        investPermitLotId: permitQueued ? null : v.id,
+                      })
+                    }
+                    className={`win95-btn flex-1 py-1 text-[9px] font-bold ${
+                      permitQueued ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {permitQueued
+                      ? 'Habilitación ✓'
+                      : `Habilitar (${formatARS(ECONOMY_CONFIG.permitInvestmentCost)})`}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         );
