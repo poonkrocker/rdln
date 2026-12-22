@@ -151,3 +151,45 @@ Artistas: `La Banda del Tunga` (draw 78, cachet `$680k`), `Santi & La 22` (draw 
 - Varianza económica de giras regionales y cooldown de colaboraciones.
 - Cierre fallido (`step_back`) y recurrencia de cadenas narrativas.
 - Retiros reales y renovación generacional en horizontes de 260–520 semanas.
+
+---
+
+## G. Verificación post-corrección en rama `test`
+
+Todas las correcciones P0, P1 y P2 se implementaron de forma secuencial e incremental en la rama **`test`**, dejando **`main` intacto en `c1934fe`**. Durante la calibración del bot real `exploit_shows` se detectaron y resolvieron dos hallazgos adicionales:
+
+- **P1-01b (Bypass de Escalafón inmobiliario):** `purchaseVenueId` y `purchaseLotId` no validaban `minEscalafon`, permitiendo comprar locales `medium`/`large` temprano para saltear el gate de progresión. Se agregó validación en motor y UI (`BarraView` y `CordobaMapView`), además de liquidación de emergencia (`65%` del valor) si `whiteCash < -$1.2M` para impedir soft-locks por estructura fija.
+- **P1-02b (Desfasaje `drawPower` vs `cachet` y escala de operaciones/borderó):** Al subir `drawPower` dinámicamente, algunos artistas quedaban con cachets subvaluados y vendían `1,600` entradas con margen desproporcionado. Se agregó `syncArtistCachetWithDraw()` en transiciones dinámicas (sin alterar el catálogo inicial de Semana 1) y costos operativos variables + borderó progresivo sobre escala micro (`> 220` asistentes / `> $550k` bruto).
+
+### Comparación post-corrección — Escenarios A–F (`test`)
+
+| Escenario | Antes (`main` `c1934fe`) | Después (`test`) | Resultado |
+|---|---|---|---|
+| **1 (Base: 1× Tunga @ Patio alq.)** | `1,330`p, `+$2,503,480`, `luck 0.912` | `1,330`p, `-$1,229,970` (con fee externo +20% y borderó), energía Tunga `100 -> 58` | Coherente con artista ajeno de alto caché |
+| **Esc. A (2× Tunga @ Patio alq.)** | `1,261 -> 1,310`p (**subía**), `+$4.64M` | `#1: 1,261`p (`rep 0%`) -> `#2: 675`p (**`rep -42%`**), `luck 0.912 / 0.816` | Canibalización y semillas independientes |
+| **Esc. B (3× Tunga @ Patio alq., `$2.65M`)** | 3 ejecutadas con `$2.5M` (`+$6.38M`) | **1 ejecutada**; `#2` y `#3` bloqueadas (*Capital de trabajo insuficiente: `$5.02M`*) | Sin bypass de liquidez |
+| **Esc. B (Owned Patio, `$1.5M`)** | 3 ejecutadas (`+$24.81M` en 1 sem.) | **0 ejecutadas** (*requiere `$1.87M` de inversión previa*) | Sin autofinanciamiento |
+| **Esc. B (Owned Patio, `$10M`)** | 3 ejecutadas (`+$24.81M`) | **2 ejecutadas** (`#1 +$321k`, `#2 -$500k` por `-42%`); `#3` bloqueada (*máx. 2/sem.*) | Repetir sin criterio pierde plata |
+| **Esc. C (3× Tunga @ 3 locales)** | 3 ejecutadas (`3,501`p) | **2 ejecutadas** (`#1 650/650`, `#2 960/1350`, `rep -19%` atenuado por *sold-out*); `#3` bloqueada | *Sold-out* atenúa desgaste |
+| **Esc. F (3 artistas dif. @ Patio propio)** | 3 sin día ni colisión, `luck 0.912` ×3 | **3 ejecutadas** (`viernes`, `sabado`, `jueves`), `luck 0.912 / 0.816 / 1.236` | Rotación sana permitida |
+
+### Simulaciones post-corrección en rama `test` (percentiles con interpolación lineal)
+
+| Perfil | 52 sem. (50 sem.) prom / p10 / p50 / p90 | 260 sem. (20 sem.) prom / p10 / p50 / p90 | 520 sem. (15 sem.) prom / p10 / p50 / p90 | Soft-locks |
+|---|---:|---:|---:|---:|
+| `conservador` | `$7.60M / $5.27M / $7.98M / $9.64M` (esc 3.48) | `$108.63M / $106.13M / $108.14M / $112.20M` (esc 4.00) | `$245.66M / $242.17M / $245.84M / $249.62M` (esc 4.00) | `0` |
+| `agresivo_calle` | `$2.58M / $1.36M / $2.41M / $3.66M` (esc 1.02) | `$9.94M / $6.97M / $10.05M / $12.15M` (esc 1.05) | `$18.32M / $13.87M / $18.22M / $20.96M` (esc 1.07) | `0` |
+| `magnate_deuda` | `$27.13M / $21.73M / $28.34M / $32.16M` (esc 7.80) | `$237.14M / $223.90M / $236.79M / $250.78M` (esc 9.00) | `$506.43M / $483.51M / $506.43M / $527.95M` (esc 9.00) | `0` |
+| `exploit_shows` *(real)* | **`$21.74M`** `/ $19.79M / $21.81M / $23.62M` (esc 8.38) | **`$238.54M`** `/ $228.18M / $238.64M / $249.75M` (esc 10.00) | **`$511.16M`** `/ $491.43M / $508.40M / $536.96M` (esc 10.00) | `0` |
+| `caida_y_recuperacion` | `$3.81M / $3.61M / $3.77M / $4.07M` (esc 2.00) | `$27.98M / $26.91M / $27.70M / $29.54M` (esc 2.00) | `$57.96M / $54.92M / $57.35M / $61.59M` (esc 2.00) | `0` |
+
+- **Renovación a 520 semanas (seed `1001`):** `73` artistas totales (**`52` retirados**, **`41` bandas generacionales creadas**), **`39` cadenas narrativas** (vs `3` en `main`), `careerHistory` acotado (`41 <= 120`).
+- **Verificación de calidad en `test`:** `npm run typecheck` OK, `npm run lint` OK, `npm test` **14 archivos / 52 tests pasando** (`9.11s`), `npm run build:app` OK (`dist/assets/index-CeIV-P7E.js`).
+- **Commits secuenciales en `test`:**
+  1. `ec5223c` — `docs(audit): add full Phase 1-5 and show-system technical audit report`
+  2. `bd18bc3` — `fix(shows): enforce weekend day slots, cumulative working capital, and repeat cannibalization`
+  3. `255479d` — `feat(parity): add schema v6, artist energy/fatigue, rival roster exclusivity, and multi-city NPC simulation`
+  4. `523c941` — `feat(economy): add owned-venue upkeep/wear, tour variance, collab cooldown, and home UI chips`
+  5. `092d8ea` — `feat(integration): sync Phase 5 perks, fix narrative chain fail/recurrence, renew 520w scene, and calibrate show scaling`
+  6. *(build/docs commit)* — `build(app): compile frontend bundle and append post-fix verification metrics on test`
+
