@@ -107,6 +107,7 @@ export function migrateGameState(input: unknown): GameState {
     signedArtistIds: Array.isArray(raw.signedArtistIds) ? raw.signedArtistIds : [],
     unlockedSponsorIds: Array.isArray(raw.unlockedSponsorIds) ? raw.unlockedSponsorIds : [],
     lastWeekShowReports: Array.isArray(raw.lastWeekShowReports) ? raw.lastWeekShowReports : [],
+    narrativeChains: Array.isArray(raw.narrativeChains) ? raw.narrativeChains : [],
     weeklyDigest: Array.isArray(raw.weeklyDigest) ? raw.weeklyDigest : base.weeklyDigest,
     transactionLog: Array.isArray(raw.transactionLog) ? raw.transactionLog : base.transactionLog,
   };

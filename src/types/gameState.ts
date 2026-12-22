@@ -153,6 +153,26 @@ export interface StudyCourse {
   };
 }
 
+export type NarrativeChainTemplateId = 'artist_rising' | 'friday_war' | 'troubled_venue';
+export type NarrativeChainStatus = 'active' | 'completed' | 'failed';
+
+export interface NarrativeChain {
+  id: string;
+  templateId: NarrativeChainTemplateId;
+  title: string;
+  stage: number;
+  status: NarrativeChainStatus;
+  startedWeek: number;
+  lastUpdatedWeek: number;
+  nextChapterWeek: number;
+  entities: {
+    artistId?: string;
+    ownerId?: string;
+    venueId?: string;
+  };
+  vars: Record<string, string | number | boolean>;
+}
+
 export interface GameState {
   schemaVersion: number;
   rngSeed: number;
@@ -211,6 +231,7 @@ export interface GameState {
 
   // Weekly outputs & audit log
   pendingEvent: CityExclusiveEvent | null;
+  narrativeChains?: NarrativeChain[];
   weeklyDigest: WeeklyHeadline[];
   lastShowReport: ShowReport | null;
   lastWeekShowReports: ShowReport[];

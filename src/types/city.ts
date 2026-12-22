@@ -66,6 +66,8 @@ export interface CityExclusiveEvent {
   titulo: string;
   situacion: string;
   opciones: CityEventOption[];
+  chainId?: string;
+  chainStage?: number;
 }
 
 export interface CityConfig {

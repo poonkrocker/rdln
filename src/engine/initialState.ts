@@ -4,7 +4,7 @@ import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoade
 import { getSeasonForWeek } from './economyConfig';
 import { hydrateNpcOwner } from './npcCompetition';
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export function buildInitialCityPulse(): Record<string, CityPulseState> {
   const pulse: Record<string, CityPulseState> = {};
@@ -85,6 +85,7 @@ export function createInitialGameState(
     cityPulse: buildInitialCityPulse(),
 
     pendingEvent: null,
+    narrativeChains: [],
     weeklyDigest: [
       {
         id: 'hl_init_1',

@@ -32,6 +32,7 @@ import {
   getSeasonForWeek,
   rollLuckFactor,
 } from './economyConfig';
+import { advanceNarrativeChainAfterChoice, tickNarrativeChains } from './narrativeChains';
 import { NPC_ALLIANCE_CONFIG, recordOwnerMemory } from './npcCompetition';
 import { evaluateEscalafonPromotion } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
@@ -1339,7 +1340,11 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     });
   }
 
-  // Trigger an exclusive city event occasionally when none is pending
+  // Trigger narrative chain chapter first; fall back to exclusive city event
+  if (!state.pendingEvent && !state.isDead && state.prisonWeeksRemaining === 0) {
+    const chainRng = createSeededRng(deriveSeed(state.rngSeed, currentWeek, 'narrative_chain'));
+    tickNarrativeChains(state, headlines, chainRng);
+  }
   if (!state.pendingEvent && !state.isDead && state.prisonWeeksRemaining === 0) {
     const activeCity = getCityById(state.activeCityId);
     const eligible = (activeCity?.eventos_exclusivos ?? []).filter(
@@ -1429,6 +1434,9 @@ export function resolveEventChoice(inputState: GameState, optionId: string): Gam
     });
   }
 
+  if (event.chainId) {
+    advanceNarrativeChainAfterChoice(state, event.chainId, option.id);
+  }
   state.weeklyDigest = state.weeklyDigest.slice(0, 6);
   state.pendingEvent = null;
   state.transactionLog = state.transactionLog.slice(0, MAX_TRANSACTION_LOG);
