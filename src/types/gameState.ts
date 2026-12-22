@@ -44,6 +44,8 @@ export interface ShowFunnelBreakdown {
   barOverflowLoss: number;
   cityDemandIndex: number;
   trendBonusApplied: boolean;
+  territorialPopularity?: number;
+  territorialMult?: number;
 }
 
 export interface ShowReport {
@@ -249,4 +251,9 @@ export interface WeeklyDecisions {
   sabotageOwnerId?: string | null;
   mendRelationOwnerId?: string | null;
   payBail?: boolean;
+  // Phase 2 — Musical ecosystem
+  tourArtistId?: string | null;
+  tourTargetCityId?: CityId | null;
+  collabArtistIds?: [string, string] | null;
+  scoutArtist?: boolean;
 }

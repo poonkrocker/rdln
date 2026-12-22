@@ -11,6 +11,7 @@ import type {
   Sponsor,
   Venue,
 } from '../types';
+import { getArtistCityPopularity, getTerritorialMultiplier } from './artistEcosystem';
 import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCityById } from './dataLoader';
 import {
@@ -75,6 +76,7 @@ export interface ShowRangeEstimate {
   cityDemandIndex: number;
   trendBonusApplied: boolean;
   reachRate: number;
+  territorialPopularity: number;
   scenarios: {
     conservative: ShowScenario;
     probable: ShowScenario;
@@ -294,6 +296,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   const cityDemandIndex = cityPulse?.demandIndex ?? 1.0;
   const trendBonusApplied = cityPulse?.activeTrend === artist.primaryGenre;
   const trendMult = trendBonusApplied ? 1.1 : 1.0;
+  const territorialPopularity = getArtistCityPopularity(artist, city.id);
+  const territorialMult = getTerritorialMultiplier(artist, city.id);
 
   const artistBaseAudience = 25 + Math.pow(artist.drawPower / 25, 2.75) * 35;
   const potentialMarket = Math.max(
@@ -305,7 +309,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
         seasonalityMult *
         freqFactor *
         cityDemandIndex *
-        trendMult,
+        trendMult *
+        territorialMult,
     ),
   );
 
@@ -447,6 +452,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     barOverflowLoss,
     cityDemandIndex,
     trendBonusApplied,
+    territorialPopularity,
+    territorialMult,
   };
 
   return {
@@ -524,6 +531,7 @@ export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
     cityDemandIndex: mid.funnel?.cityDemandIndex ?? 1,
     trendBonusApplied: mid.funnel?.trendBonusApplied ?? false,
     reachRate: mid.funnel?.reachRate ?? 1,
+    territorialPopularity: mid.funnel?.territorialPopularity ?? getArtistCityPopularity(input.artist, input.city.id),
     scenarios: {
       conservative: {
         attendance: low.attendance,

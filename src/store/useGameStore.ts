@@ -63,6 +63,10 @@ const DEFAULT_STAGED: StagedDecisions = {
   sabotageOwnerId: null,
   mendRelationOwnerId: null,
   payBail: false,
+  tourArtistId: null,
+  tourTargetCityId: null,
+  collabArtistIds: null,
+  scoutArtist: false,
 };
 
 interface GameStoreState {

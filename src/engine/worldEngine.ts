@@ -126,17 +126,47 @@ export function runWorldEngineTick(
     }
   }
 
-  // 3. Artist lifecycle progression (GDD §3.6)
-  for (const artist of state.artists) {
-    if (!isArtistUnlocked(artist) || artist.stage === 'retirado') continue;
+  // 3. Artist lifecycle progression & Phase 2 ecosystem events
+  const activeUnlockedArtists = state.artists.filter(
+    (a) => isArtistUnlocked(a) && a.stage !== 'retirado',
+  );
+  for (const artist of activeUnlockedArtists) {
     artist.weeksInStage += 1;
+
+    // Decrement signed artist contract duration
+    if (artist.rosterOwnerId === 'player' && typeof artist.contractWeeksLeft === 'number') {
+      artist.contractWeeksLeft -= 1;
+      if (artist.contractWeeksLeft <= 0) {
+        artist.rosterOwnerId = null;
+        artist.contractWeeksLeft = undefined;
+        state.signedArtistIds = state.signedArtistIds.filter((id) => id !== artist.id);
+        headlines.push({
+          id: `hl_contract_end_${artist.id}_${state.week}`,
+          week: state.week,
+          cityId: artist.homeCityId,
+          severity: 'alerta',
+          text: `Venció el contrato exclusivo de ${artist.name}: volvió a ser agente libre.`,
+        });
+      }
+    }
+
+    const growth = artist.growthPotential ?? 50;
+    const loyalty = artist.fanLoyalty ?? 50;
     const limit = ARTIST_STAGE_MODIFIERS[artist.stage].durationWeeks;
-    if (artist.weeksInStage >= limit && rng() < 0.35) {
+    const transitionChance =
+      artist.stage === 'emergente'
+        ? 0.28 + (growth / 100) * 0.22
+        : artist.stage === 'meseta'
+          ? Math.max(0.18, 0.42 - (loyalty / 100) * 0.2)
+          : 0.35;
+
+    if (artist.weeksInStage >= limit && rng() < transitionChance) {
       artist.weeksInStage = 0;
       if (artist.stage === 'emergente') {
         artist.stage = 'pico';
-        artist.drawPower = Math.min(98, artist.drawPower + 12);
-        artist.cachet = Math.round(artist.cachet * 1.25);
+        const drawJump = growth >= 70 ? 15 : 11;
+        artist.drawPower = Math.min(98, artist.drawPower + drawJump);
+        artist.cachet = Math.round(artist.cachet * 1.24);
         headlines.push({
           id: `hl_artist_up_${artist.id}_${state.week}`,
           week: state.week,
@@ -148,10 +178,46 @@ export function runWorldEngineTick(
         artist.stage = 'meseta';
       } else if (artist.stage === 'meseta') {
         artist.stage = 'desgaste';
-        artist.drawPower = Math.max(25, artist.drawPower - 8);
+        const drop = loyalty >= 65 ? 5 : 8;
+        artist.drawPower = Math.max(25, artist.drawPower - drop);
       } else if (artist.stage === 'desgaste') {
-        artist.stage = 'emergente';
-        artist.drawPower = Math.max(38, artist.drawPower + 6);
+        artist.stage = loyalty >= 60 ? 'meseta' : 'emergente';
+        artist.drawPower = Math.min(96, Math.max(38, artist.drawPower + (loyalty >= 60 ? 8 : 6)));
+        headlines.push({
+          id: `hl_artist_comeback_${artist.id}_${state.week}`,
+          week: state.week,
+          cityId: artist.homeCityId,
+          severity: 'oportunidad',
+          text: `${artist.name} se reinventó y volvió a llenar pistas en ${artist.homeCityId}.`,
+        });
+      }
+    }
+  }
+
+  // Autonomous musical event (max 1 per week: viral hit or scandal)
+  if (activeUnlockedArtists.length > 0 && rng() < 0.14) {
+    const pick = activeUnlockedArtists[Math.floor(rng() * activeUnlockedArtists.length)];
+    if (pick) {
+      if (pick.stage === 'emergente' || pick.stage === 'meseta') {
+        pick.drawPower = Math.min(98, pick.drawPower + 4);
+        pick.cachet = Math.round(pick.cachet * 1.08);
+        pick.fanLoyalty = Math.min(100, (pick.fanLoyalty ?? 50) + 4);
+        headlines.push({
+          id: `hl_artist_viral_${pick.id}_${state.week}`,
+          week: state.week,
+          cityId: pick.homeCityId,
+          severity: 'oportunidad',
+          text: `¡Hit viral! ${pick.name} la pegó en redes y subió su convocatoria.`,
+        });
+      } else if (pick.stage === 'pico') {
+        pick.drawPower = Math.max(30, pick.drawPower - 4);
+        headlines.push({
+          id: `hl_artist_scandal_${pick.id}_${state.week}`,
+          week: state.week,
+          cityId: pick.homeCityId,
+          severity: 'alerta',
+          text: `Escándalo mediático de ${pick.name}: cayó un poco su convocatoria esta semana.`,
+        });
       }
     }
   }

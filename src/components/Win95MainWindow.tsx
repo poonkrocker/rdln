@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckSquare, Plus, Square, Trash2, X } from 'lucide-react';
 import {
+  ARTIST_ECOSYSTEM_CONFIG,
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
@@ -17,12 +18,15 @@ import {
   estimateConcessionNetProfit,
   estimateShowRange,
   formatArtistUnlockHint,
+  getArtistCityPopularity,
   getArtistSigningCost,
   getCities,
   getCityById,
+  getCollabCost,
   getExtraGigs,
   getMaxBarConcessions,
   getMaxWeeklyShows,
+  getTourCost,
   isArtistUnlocked,
   isArtistVisibleToPlayer,
   runAllBotSimulations,
@@ -825,17 +829,87 @@ function ContactosView({
       })}
 
       {/* Artist Roster */}
-      <div className="text-[11px] font-bold uppercase text-[#424d66]">
-        Tu Roster ({myRoster.length} firmado{myRoster.length === 1 ? '' : 's'})
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] font-bold uppercase text-[#424d66]">
+          Tu Roster ({myRoster.length} firmado{myRoster.length === 1 ? '' : 's'})
+        </div>
+        <button
+          type="button"
+          disabled={game.whiteCash < ARTIST_ECOSYSTEM_CONFIG.scoutCost}
+          onClick={() => onUpdateStaged({ scoutArtist: !staged.scoutArtist })}
+          className={`win95-btn px-1.5 py-0.5 text-[9px] font-bold ${
+            staged.scoutArtist ? 'win95-btn-active' : ''
+          }`}
+          title="Adelanta la aparición de la próxima banda oculta en el under o sube el potencial de un emergente local"
+        >
+          {staged.scoutArtist ? 'Scouting ✓' : `Scouting ${formatARS(ARTIST_ECOSYSTEM_CONFIG.scoutCost)} · 1⚡`}
+        </button>
       </div>
       {myRoster.length > 0 && (
-        <div className="win95-inset p-2 space-y-1 bg-[#dcfce7]">
-          {myRoster.map((a) => (
-            <div key={a.id} className="flex justify-between text-[10px] font-bold">
-              <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
-              <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
-            </div>
-          ))}
+        <div className="win95-inset p-2 space-y-1.5 bg-[#dcfce7]">
+          {myRoster.map((a) => {
+            const localPop = getArtistCityPopularity(a, game.activeCityId);
+            const otherCity = cities.find((c) => c.id !== game.activeCityId) ?? cities[0];
+            const onTourCooldown =
+              typeof a.lastTourWeek === 'number' &&
+              game.week - a.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
+            const tourCost = getTourCost(a);
+            const tourQueued = staged.tourArtistId === a.id;
+            return (
+              <div key={a.id} className="space-y-0.5 border-b border-dashed border-[#86efac] last:border-b-0 pb-1 last:pb-0">
+                <div className="flex justify-between text-[10px] font-bold">
+                  <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
+                  <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
+                </div>
+                <div className="flex justify-between items-center text-[9px] text-[#14532d] font-mono-num gap-1">
+                  <span>
+                    Pop. {localPop}% · Leal {a.fanLoyalty ?? 50}%
+                    {typeof a.contractWeeksLeft === 'number' ? ` · ${a.contractWeeksLeft}s` : ''}
+                  </span>
+                  {otherCity && (
+                    <button
+                      type="button"
+                      disabled={onTourCooldown || game.whiteCash < tourCost}
+                      onClick={() =>
+                        onUpdateStaged({
+                          tourArtistId: tourQueued ? null : a.id,
+                          tourTargetCityId: tourQueued ? null : otherCity.id,
+                        })
+                      }
+                      className={`win95-btn px-1.5 py-0.5 text-[9px] font-bold ${
+                        tourQueued ? 'win95-btn-active' : ''
+                      }`}
+                    >
+                      {onTourCooldown
+                        ? 'En descanso'
+                        : tourQueued
+                          ? 'Gira ✓'
+                          : `Gira ${otherCity.nombre.slice(0, 6)} · 1⚡`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {myRoster.length >= 2 && (
+            <button
+              type="button"
+              disabled={game.whiteCash < getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds)}
+              onClick={() => {
+                const pair: [string, string] = [myRoster[0]!.id, myRoster[1]!.id];
+                const queued =
+                  staged.collabArtistIds?.[0] === pair[0] && staged.collabArtistIds?.[1] === pair[1];
+                onUpdateStaged({ collabArtistIds: queued ? null : pair });
+              }}
+              className={`win95-btn w-full py-1 text-[9px] font-bold ${
+                staged.collabArtistIds ? 'win95-btn-active' : ''
+              }`}
+            >
+              {staged.collabArtistIds
+                ? `Colab lista ✓ (${myRoster[0]!.name} × ${myRoster[1]!.name})`
+                : `Lanzar colab: ${myRoster[0]!.name} × ${myRoster[1]!.name} (${formatARS(getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds))}) · 1⚡`}
+            </button>
+          )}
         </div>
       )}
       {freeAgents.map((a) => {
@@ -1229,9 +1303,9 @@ function FechaView({
               </div>
               <div className="font-mono-num text-[9px] text-[#424d66]">
                 Demanda plaza {Math.round(forecast.cityDemandIndex * 100)}%
-                {forecast.trendBonusApplied ? ' (tendencia +10%)' : ''} · Alcance{' '}
-                {Math.round(forecast.reachRate * 100)}% · Rival -{forecast.rivalPressurePct}% · Afinidad{' '}
-                {Math.round(forecast.genreAffinity * 100)}%
+                {forecast.trendBonusApplied ? ' (tendencia +10%)' : ''} · Pop. local{' '}
+                {forecast.territorialPopularity}% · Alcance {Math.round(forecast.reachRate * 100)}% · Rival -
+                {forecast.rivalPressurePct}% · Afinidad {Math.round(forecast.genreAffinity * 100)}%
                 {forecast.rentDiscountPct > 0 ? ` · Alq -${forecast.rentDiscountPct}%` : ''}
                 {forecast.cachetDiscountPct > 0 ? ` · Caché -${forecast.cachetDiscountPct}%` : ''}
               </div>

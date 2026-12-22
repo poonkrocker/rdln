@@ -5,7 +5,7 @@ import { GameHud } from './components/GameHud';
 import { SceneBanner } from './components/SceneBanner';
 import { WeekSummaryModal } from './components/WeekSummaryModal';
 import { Win95MainWindow, type WindowView } from './components/Win95MainWindow';
-import { ECONOMY_CONFIG, STUDY_CATALOG, getExtraGigById } from './engine';
+import { ARTIST_ECOSYSTEM_CONFIG, ECONOMY_CONFIG, STUDY_CATALOG, getExtraGigById } from './engine';
 import { useGameStore } from './store/useGameStore';
 
 export function App() {
@@ -40,6 +40,9 @@ export function App() {
     if (staged.inviteOwnerId) energyCommitted += Math.round(ECONOMY_CONFIG.contactInviteEnergyCost / 10);
     if (staged.sabotageOwnerId) energyCommitted += Math.round(ECONOMY_CONFIG.sabotageEnergyCost / 10);
     if (staged.mendRelationOwnerId) energyCommitted += Math.round(ECONOMY_CONFIG.mendRelationEnergyCost / 10);
+    if (staged.tourArtistId && staged.tourTargetCityId) energyCommitted += Math.round(ARTIST_ECOSYSTEM_CONFIG.tourEnergyCost / 10);
+    if (staged.collabArtistIds) energyCommitted += Math.round(ARTIST_ECOSYSTEM_CONFIG.collabEnergyCost / 10);
+    if (staged.scoutArtist) energyCommitted += Math.round(ARTIST_ECOSYSTEM_CONFIG.scoutEnergyCost / 10);
   }
   const energyAvailable = Math.max(0, Math.min(10, baseEnergyPts - energyCommitted));
   const hasUnreadAlert = game.weeklyDigest.some(

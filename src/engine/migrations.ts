@@ -1,4 +1,5 @@
 import type { GameState } from '../types';
+import { hydrateArtistEcosystem } from './artistEcosystem';
 import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoader';
 import { getSeasonForWeek } from './economyConfig';
@@ -10,8 +11,8 @@ import {
 
 /**
  * Pure schema migration pipeline.
- * Upgrades partial v0/v1 starter saves to CURRENT_SCHEMA_VERSION and backfills
- * newly added cities, owners, venues, lots, and artists without wiping player progress.
+ * Upgrades partial v0/v1/v2 saves to CURRENT_SCHEMA_VERSION and backfills
+ * newly added cities, owners, venues, lots, artists, and ecosystem metadata.
  */
 export function migrateGameState(input: unknown): GameState {
   if (!input || typeof input !== 'object') {
@@ -71,7 +72,9 @@ export function migrateGameState(input: unknown): GameState {
       }
       return artist;
     });
-  const mergedArtists = [...existingArtists, ...backfilledArtists];
+  const mergedArtists = [...existingArtists, ...backfilledArtists].map((a) =>
+    hydrateArtistEcosystem(a),
+  );
 
   const defaultPulse = buildInitialCityPulse();
   const mergedPulse = { ...defaultPulse, ...(raw.cityPulse ?? {}) };

@@ -1,8 +1,9 @@
 import type { CityId, CityPulseState, GameState, MusicGenre } from '../types';
+import { hydrateArtistEcosystem } from './artistEcosystem';
 import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoader';
 import { getSeasonForWeek } from './economyConfig';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export function buildInitialCityPulse(): Record<string, CityPulseState> {
   const pulse: Record<string, CityPulseState> = {};
@@ -24,7 +25,7 @@ export function createInitialGameState(
   activeCityId: CityId = 'cordoba',
 ): GameState {
   const world = getInitialWorldVenues();
-  const artists = getInitialArtists();
+  const artists = getInitialArtists().map((a) => hydrateArtistEcosystem(a));
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,

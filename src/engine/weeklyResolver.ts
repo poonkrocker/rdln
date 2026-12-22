@@ -7,6 +7,13 @@ import type {
   WeeklyDecisions,
   WeeklyHeadline,
 } from '../types';
+import {
+  ARTIST_ECOSYSTEM_CONFIG,
+  getArtistCityPopularity,
+  getCollabCost,
+  getTourCost,
+  recordArtistShowImpact,
+} from './artistEcosystem';
 import { isArtistUnlocked } from './artistUnlocks';
 import { getCityById, getExtraGigById } from './dataLoader';
 import {
@@ -510,6 +517,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         state.whiteCash -= signCost;
         state.signedArtistIds.push(artist.id);
         artist.rosterOwnerId = 'player';
+        artist.contractWeeksLeft = ARTIST_ECOSYSTEM_CONFIG.defaultContractWeeks;
         state.specialization.titiritero = clamp(state.specialization.titiritero + 6, 0, 100);
         addTx({
           origin: 'caja_blanca',
@@ -517,7 +525,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
           category: 'compra_activo',
           amount: -signCost,
           currency: 'white',
-          cause: `Firma exclusiva de ${artist.name} a tu roster`,
+          cause: `Firma exclusiva de ${artist.name} (${artist.contractWeeksLeft} sem.)`,
         });
         state.careerHistory.push(`Semana ${currentWeek}: Firmaste a ${artist.name} en tu roster.`);
         headlines.push({
@@ -527,6 +535,203 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
           severity: 'oportunidad',
           text: `¡Firmaste a ${artist.name}! Descuento fuerte en cachet y regalías semanales.`,
         });
+      }
+    }
+  }
+
+  // Phase 2: Regional tour for a signed artist
+  if (decisions.tourArtistId && decisions.tourTargetCityId) {
+    const artist = state.artists.find((a) => a.id === decisions.tourArtistId);
+    const targetCity = getCityById(decisions.tourTargetCityId);
+    const onCooldown =
+      typeof artist?.lastTourWeek === 'number' &&
+      currentWeek - artist.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
+    if (
+      artist &&
+      targetCity &&
+      isArtistUnlocked(artist) &&
+      state.signedArtistIds.includes(artist.id) &&
+      artist.stage !== 'retirado' &&
+      !onCooldown
+    ) {
+      const tourCost = getTourCost(artist);
+      if (
+        state.whiteCash >= tourCost &&
+        state.energy >= ARTIST_ECOSYSTEM_CONFIG.tourEnergyCost
+      ) {
+        state.whiteCash -= tourCost;
+        state.energy = clamp(state.energy - ARTIST_ECOSYSTEM_CONFIG.tourEnergyCost, 0, state.maxEnergy);
+        const pulse = state.cityPulse[targetCity.id];
+        const trendMult = pulse?.activeTrend === artist.primaryGenre ? 1.25 : 1.0;
+        const gross = Math.round(
+          artist.cachet * ARTIST_ECOSYSTEM_CONFIG.tourGrossRatio * trendMult,
+        );
+        state.whiteCash += gross;
+        artist.lastTourWeek = currentWeek;
+        artist.showsPlayed = (artist.showsPlayed ?? 0) + 1;
+        artist.popularityByCity = {
+          ...(artist.popularityByCity ?? {}),
+          [targetCity.id]: clamp(
+            getArtistCityPopularity(artist, targetCity.id) +
+              ARTIST_ECOSYSTEM_CONFIG.tourPopularityGain,
+            0,
+            100,
+          ),
+        };
+        artist.fanLoyalty = clamp((artist.fanLoyalty ?? 50) + 4, 0, 100);
+        state.hype = clamp(state.hype + 3, 0, 100);
+        state.specialization.idolo = clamp(state.specialization.idolo + 4, 0, 100);
+        addTx({
+          origin: `gira_${targetCity.id}`,
+          destination: 'caja_blanca',
+          category: 'show_taquilla',
+          amount: gross - tourCost,
+          currency: 'white',
+          cause: `Gira de ${artist.name} por ${targetCity.nombre}`,
+        });
+        headlines.push({
+          id: `hl_tour_${artist.id}_${currentWeek}`,
+          week: currentWeek,
+          cityId: targetCity.id,
+          severity: 'oportunidad',
+          text: `${artist.name} giró por ${targetCity.nombre}: +${ARTIST_ECOSYSTEM_CONFIG.tourPopularityGain} pop. territorial.`,
+        });
+      }
+    }
+  }
+
+  // Phase 2: Collaboration / joint single between two active unlocked artists
+  if (decisions.collabArtistIds && decisions.collabArtistIds[0] !== decisions.collabArtistIds[1]) {
+    const [idA, idB] = decisions.collabArtistIds;
+    const artA = state.artists.find((a) => a.id === idA);
+    const artB = state.artists.find((a) => a.id === idB);
+    if (
+      artA &&
+      artB &&
+      isArtistUnlocked(artA) &&
+      isArtistUnlocked(artB) &&
+      artA.stage !== 'retirado' &&
+      artB.stage !== 'retirado'
+    ) {
+      const collabCost = getCollabCost(artA, artB, state.signedArtistIds);
+      if (
+        state.whiteCash >= collabCost &&
+        state.energy >= ARTIST_ECOSYSTEM_CONFIG.collabEnergyCost
+      ) {
+        state.whiteCash -= collabCost;
+        state.energy = clamp(
+          state.energy - ARTIST_ECOSYSTEM_CONFIG.collabEnergyCost,
+          0,
+          state.maxEnergy,
+        );
+        for (const [primary, other] of [
+          [artA, artB],
+          [artB, artA],
+        ] as const) {
+          primary.drawPower = clamp(
+            primary.drawPower + ARTIST_ECOSYSTEM_CONFIG.collabDrawGain,
+            25,
+            98,
+          );
+          primary.fanLoyalty = clamp(
+            (primary.fanLoyalty ?? 50) + ARTIST_ECOSYSTEM_CONFIG.collabLoyaltyGain,
+            0,
+            100,
+          );
+          primary.popularityByCity = {
+            ...(primary.popularityByCity ?? {}),
+            [other.homeCityId]: clamp(
+              getArtistCityPopularity(primary, other.homeCityId) +
+                ARTIST_ECOSYSTEM_CONFIG.collabPopularityGain,
+              0,
+              100,
+            ),
+          };
+        }
+        state.hype = clamp(state.hype + 5, 0, 100);
+        state.specialization.idolo = clamp(state.specialization.idolo + 5, 0, 100);
+        addTx({
+          origin: 'caja_blanca',
+          destination: 'produccion_musical',
+          category: 'estudio',
+          amount: -collabCost,
+          currency: 'white',
+          cause: `Colaboración: ${artA.name} x ${artB.name}`,
+        });
+        headlines.push({
+          id: `hl_collab_${currentWeek}`,
+          week: currentWeek,
+          cityId: state.activeCityId,
+          severity: 'oportunidad',
+          text: `¡Estreno! ${artA.name} y ${artB.name} sacaron tema juntos y cruzaron públicos.`,
+        });
+      }
+    }
+  }
+
+  // Phase 2: Scouting — accelerate next hidden band debut or boost local emerging growth
+  if (decisions.scoutArtist) {
+    if (
+      state.whiteCash >= ARTIST_ECOSYSTEM_CONFIG.scoutCost &&
+      state.energy >= ARTIST_ECOSYSTEM_CONFIG.scoutEnergyCost
+    ) {
+      state.whiteCash -= ARTIST_ECOSYSTEM_CONFIG.scoutCost;
+      state.energy = clamp(
+        state.energy - ARTIST_ECOSYSTEM_CONFIG.scoutEnergyCost,
+        0,
+        state.maxEnergy,
+      );
+      const nextHidden = state.artists
+        .filter(
+          (a) =>
+            !isArtistUnlocked(a) &&
+            a.unlock?.visibility === 'hidden_until_unlock' &&
+            typeof a.unlock.minWeek === 'number',
+        )
+        .sort((a, b) => (a.unlock?.minWeek ?? 999) - (b.unlock?.minWeek ?? 999))[0];
+
+      if (nextHidden && nextHidden.unlock) {
+        nextHidden.unlock.minWeek = Math.max(
+          currentWeek,
+          (nextHidden.unlock.minWeek ?? currentWeek) - ARTIST_ECOSYSTEM_CONFIG.scoutWeeksAdvance,
+        );
+        addTx({
+          origin: 'caja_blanca',
+          destination: 'scouting_under',
+          category: 'contacto',
+          amount: -ARTIST_ECOSYSTEM_CONFIG.scoutCost,
+          currency: 'white',
+          cause: `Scouting: adelantaste el radar de ${nextHidden.name}`,
+        });
+        headlines.push({
+          id: `hl_scout_${currentWeek}`,
+          week: currentWeek,
+          cityId: nextHidden.homeCityId,
+          severity: 'info',
+          text: `Tu scouting detectó movimiento fuerte en el under (debut cercano en ${nextHidden.homeCityId}).`,
+        });
+      } else {
+        const localEmerging = state.artists.find(
+          (a) =>
+            isArtistUnlocked(a) &&
+            a.stage === 'emergente' &&
+            a.homeCityId === state.activeCityId,
+        );
+        if (localEmerging) {
+          localEmerging.growthPotential = clamp(
+            (localEmerging.growthPotential ?? 50) + ARTIST_ECOSYSTEM_CONFIG.scoutGrowthGain,
+            25,
+            100,
+          );
+          addTx({
+            origin: 'caja_blanca',
+            destination: localEmerging.name,
+            category: 'contacto',
+            amount: -ARTIST_ECOSYSTEM_CONFIG.scoutCost,
+            currency: 'white',
+            cause: `Desarrollo artístico de ${localEmerging.name}`,
+          });
+        }
       }
     }
   }
@@ -815,6 +1020,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     });
 
     bookedArtistIds.add(artist.id);
+    recordArtistShowImpact(artist, city.id, report.occupancyRate);
     state.energy = clamp(state.energy - ECONOMY_CONFIG.showEnergyCost, 0, state.maxEnergy);
     state.whiteCash += report.ticketRevenue + report.barRevenue + (report.sponsorBonus ?? 0);
     const promoCost = report.promotionCost ?? 0;

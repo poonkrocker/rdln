@@ -1,3 +1,4 @@
+export * from './artistEcosystem';
 export * from './artistUnlocks';
 export * from './botSimulator';
 export * from './dataLoader';

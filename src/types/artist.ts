@@ -35,4 +35,11 @@ export interface Artist {
   isUnlocked?: boolean;
   unlockedAtWeek?: number;
   unlock?: ArtistUnlockCondition;
+  // Phase 2 — Musical ecosystem
+  popularityByCity?: Partial<Record<CityId, number>>;
+  fanLoyalty?: number;
+  growthPotential?: number;
+  showsPlayed?: number;
+  lastTourWeek?: number;
+  contractWeeksLeft?: number;
 }
