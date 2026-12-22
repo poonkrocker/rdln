@@ -16,6 +16,7 @@ export interface OwnerMemory {
   favors: number;
   betrayals: number;
   truceActive: boolean;
+  truceUntilWeek?: number;
   allianceActive: boolean;
   lastInteractionWeek?: number;
 }
@@ -25,6 +26,8 @@ export interface OwnerScheduledShow {
   genre: MusicGenre;
   strength: number;
   venueName: string;
+  artistId?: string;
+  venueId?: string;
 }
 
 export interface NpcOwner {

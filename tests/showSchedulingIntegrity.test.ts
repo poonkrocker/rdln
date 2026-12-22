@@ -40,8 +40,8 @@ describe('P0 — Show scheduling integrity (day slots, working capital & canniba
   });
 
   it('prevents mid-week working-capital bypass (Show #1 revenue cannot self-finance Show #2)', () => {
-    // Upfront cost for Tunga @ Patio Alberdi (rented) is ~$2.43M each ($4.87M for 2 shows)
-    const state = makeEsc7Cordoba(2_500_000);
+    // Upfront cost for Tunga @ Patio Alberdi (rented + 20% rival agency fee) is ~$2.51M each (~$5.02M for 2)
+    const state = makeEsc7Cordoba(2_650_000);
     const after = resolveWeek(state, {
       workBaseShift: false,
       showBookings: [

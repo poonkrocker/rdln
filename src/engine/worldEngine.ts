@@ -30,9 +30,9 @@ export function runWorldEngineTick(
   const cities = getCities();
   const rng = createSeededRng(deriveSeed(state.rngSeed, state.week, 'world_engine'));
 
-  // 1. Active city NPC owner autonomy (max 1-2 bounded actions per owner)
-  const activeOwners = state.owners.filter((o) => o.cityId === state.activeCityId);
-  for (const owner of activeOwners) {
+  // 1. Autonomous NPC owner economy across ALL cities (emit headlines mainly for active city)
+  for (const owner of state.owners) {
+    const isActiveCity = owner.cityId === state.activeCityId;
     const ownedVenues = state.venues.filter(
       (v) => v.ownerId === owner.id && !state.ownedVenueIds.includes(v.id),
     );
@@ -61,23 +61,27 @@ export function runWorldEngineTick(
       owner.heat = Math.max(10, owner.heat - 6);
       const fine = 350_000;
       owner.cash = Math.max(0, owner.cash - fine);
-      headlines.push({
-        id: `hl_npc_fine_${owner.id}_${state.week}`,
-        week: state.week,
-        cityId: owner.cityId,
-        severity: 'oportunidad',
-        text: `${owner.name} tuvo que pagar una multa municipal pesada. Podría vender barato alguno de sus locales.`,
-      });
+      if (isActiveCity) {
+        headlines.push({
+          id: `hl_npc_fine_${owner.id}_${state.week}`,
+          week: state.week,
+          cityId: owner.cityId,
+          severity: 'oportunidad',
+          text: `${owner.name} tuvo que pagar una multa municipal pesada. Podría vender barato alguno de sus locales.`,
+        });
+      }
     } else if (owner.rivalHostility >= 60 && rng() < 0.22) {
       // Competitive friction raises tension without silently draining player stats
       owner.heat = Math.min(100, owner.heat + 3);
-      headlines.push({
-        id: `hl_npc_pressure_${owner.id}_${state.week}`,
-        week: state.week,
-        cityId: owner.cityId,
-        severity: 'alerta',
-        text: `${owner.name} está apretando fechas en la plaza para frenar tu avance.`,
-      });
+      if (isActiveCity) {
+        headlines.push({
+          id: `hl_npc_pressure_${owner.id}_${state.week}`,
+          week: state.week,
+          cityId: owner.cityId,
+          severity: 'alerta',
+          text: `${owner.name} está apretando fechas en la plaza para frenar tu avance.`,
+        });
+      }
     } else {
       owner.heat = Math.max(0, owner.heat - 2);
       owner.legalTrouble = Math.max(0, owner.legalTrouble - 1);
@@ -130,29 +134,54 @@ export function runWorldEngineTick(
     }
   }
 
+  // 2b. Contract expiration (covers player, NPC, and retired artists) & weekly artist energy recovery
+  for (const artist of state.artists) {
+    if (artist.stage === 'retirado') {
+      if (artist.rosterOwnerId !== null || state.signedArtistIds.includes(artist.id)) {
+        artist.rosterOwnerId = null;
+        artist.contractWeeksLeft = undefined;
+        state.signedArtistIds = state.signedArtistIds.filter((id) => id !== artist.id);
+      }
+      continue;
+    }
+
+    if (artist.rosterOwnerId !== null && typeof artist.contractWeeksLeft === 'number') {
+      artist.contractWeeksLeft -= 1;
+      if (artist.contractWeeksLeft <= 0) {
+        const wasPlayer = artist.rosterOwnerId === 'player';
+        artist.rosterOwnerId = null;
+        artist.contractWeeksLeft = undefined;
+        if (wasPlayer) {
+          state.signedArtistIds = state.signedArtistIds.filter((id) => id !== artist.id);
+          headlines.push({
+            id: `hl_contract_end_${artist.id}_${state.week}`,
+            week: state.week,
+            cityId: artist.homeCityId,
+            severity: 'alerta',
+            text: `Venció el contrato exclusivo de ${artist.name}: volvió a ser agente libre.`,
+          });
+        }
+      }
+    }
+
+    if (isArtistUnlocked(artist)) {
+      const showsThisWeek = (artist.recentShows ?? []).filter((s) => s.week === state.week).length;
+      const recovery =
+        showsThisWeek === 0
+          ? 26
+          : showsThisWeek === 1
+            ? 10
+            : 4;
+      artist.energy = Math.min(100, Math.max(0, (artist.energy ?? 100) + recovery));
+    }
+  }
+
   // 3. Artist lifecycle progression & Phase 2 ecosystem events
   const activeUnlockedArtists = state.artists.filter(
     (a) => isArtistUnlocked(a) && a.stage !== 'retirado',
   );
   for (const artist of activeUnlockedArtists) {
     artist.weeksInStage += 1;
-
-    // Decrement signed artist contract duration
-    if (artist.rosterOwnerId === 'player' && typeof artist.contractWeeksLeft === 'number') {
-      artist.contractWeeksLeft -= 1;
-      if (artist.contractWeeksLeft <= 0) {
-        artist.rosterOwnerId = null;
-        artist.contractWeeksLeft = undefined;
-        state.signedArtistIds = state.signedArtistIds.filter((id) => id !== artist.id);
-        headlines.push({
-          id: `hl_contract_end_${artist.id}_${state.week}`,
-          week: state.week,
-          cityId: artist.homeCityId,
-          severity: 'alerta',
-          text: `Venció el contrato exclusivo de ${artist.name}: volvió a ser agente libre.`,
-        });
-      }
-    }
 
     const growth = artist.growthPotential ?? 50;
     const loyalty = artist.fanLoyalty ?? 50;

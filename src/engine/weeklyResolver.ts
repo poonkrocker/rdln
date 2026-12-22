@@ -560,7 +560,8 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       isArtistUnlocked(artist) &&
       state.signedArtistIds.includes(artist.id) &&
       artist.stage !== 'retirado' &&
-      !onCooldown
+      !onCooldown &&
+      (artist.energy ?? 100) >= ARTIST_ECOSYSTEM_CONFIG.minEnergyToBook
     ) {
       const tourCost = getTourCost(artist);
       if (
@@ -569,6 +570,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       ) {
         state.whiteCash -= tourCost;
         state.energy = clamp(state.energy - ARTIST_ECOSYSTEM_CONFIG.tourEnergyCost, 0, state.maxEnergy);
+        artist.energy = clamp((artist.energy ?? 100) - ARTIST_ECOSYSTEM_CONFIG.tourArtistEnergyCost, 0, 100);
         const pulse = state.cityPulse[targetCity.id];
         const trendMult = pulse?.activeTrend === artist.primaryGenre ? 1.25 : 1.0;
         const gross = Math.round(
@@ -951,6 +953,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const partner = state.owners.find((o) => o.id === decisions.allyOwnerId);
     if (
       partner &&
+      partner.cityId === state.activeCityId &&
       partner.playerTrust >= NPC_ALLIANCE_CONFIG.minTrust &&
       !partner.relationshipMemory?.allianceActive
     ) {
@@ -1082,6 +1085,13 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const isOwned = state.ownedVenueIds.includes(venue.id);
     const owner = !isOwned ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
     const isSignedArtist = state.signedArtistIds.includes(artist.id);
+    const rosterOwner =
+      artist.rosterOwnerId && artist.rosterOwnerId !== 'player'
+        ? state.owners.find((o) => o.id === artist.rosterOwnerId)
+        : undefined;
+    const externalAgencyFee = Boolean(
+      rosterOwner && !rosterOwner.relationshipMemory?.allianceActive,
+    );
     const sponsor =
       idx === 0 && decisions.sponsorId && state.unlockedSponsorIds.includes(decisions.sponsorId)
         ? SPONSOR_CATALOG.find((s) => s.id === decisions.sponsorId) ?? null
@@ -1119,9 +1129,15 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       day: booking.day,
       priorArtistShows,
       bookingSlotKey,
+      externalAgencyFee,
     });
 
     bookedArtistIds.add(artist.id);
+    const isSecondShow = priorSameWeek.length > 0;
+    const artistEnergySpend =
+      ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost +
+      (isSecondShow ? ARTIST_ECOSYSTEM_CONFIG.secondShowExtraEnergyCost : 0);
+    artist.energy = clamp((artist.energy ?? 100) - artistEnergySpend, 0, 100);
     sameWeekArtistShows.set(artist.id, [
       ...priorSameWeek,
       {
