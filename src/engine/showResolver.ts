@@ -85,14 +85,12 @@ export interface ShowRangeEstimate {
 export function computeRivalPressurePct(
   state: Pick<GameState, 'owners' | 'activeCityId'>,
   cityId: string,
-  sameCityShowsThisWeek = 1,
 ): number {
   const rivals = state.owners.filter((o) => o.cityId === cityId);
   const hostileCount = rivals.filter((o) => o.rivalHostility >= 45).length;
-  const highHeatRivals = rivals.filter((o) => o.heat < 60 && o.cash >= 300_000).length;
-  const saturation = Math.max(0, sameCityShowsThisWeek - 1) * 6;
-  const raw = hostileCount * 4 + Math.min(2, highHeatRivals) * 2 + saturation;
-  return Math.max(0, Math.min(28, raw));
+  const activeRivals = rivals.filter((o) => o.heat < 60 && o.cash >= 300_000).length;
+  const raw = hostileCount * 4 + Math.min(2, activeRivals) * 2;
+  return Math.max(0, Math.min(24, raw));
 }
 
 export function computeShowCosts(
@@ -118,7 +116,7 @@ export function computeShowCosts(
   const stageMod = ARTIST_STAGE_MODIFIERS[artist.stage];
   const studies = options?.studiesCompleted ?? [];
   const trust = options?.ownerTrust ?? 0;
-  const promotionTier = options?.promotionTier ?? 'none';
+  const promoCfg = PROMOTION_TIERS[options?.promotionTier ?? 'none'] ?? PROMOTION_TIERS.none;
 
   let rentMult = 1;
   if (!isOwnedByPlayer && trust >= 40) rentMult *= 0.85;
@@ -141,7 +139,7 @@ export function computeShowCosts(
     cachetMult = studies.includes('study_produccion_musical') ? 0.45 : 0.6;
   }
   const artistCachet = Math.round(artist.cachet * stageMod.cachetMult * cachetMult);
-  const promotionCost = PROMOTION_TIERS[promotionTier].cost;
+  const promotionCost = promoCfg.cost;
   const upfrontCost = Math.round(rentCost + securityCost + promotionCost + artistCachet * 0.5);
 
   return {
@@ -166,6 +164,7 @@ export function canBookShow(
   const owner = !isOwned ? state.owners.find((o) => o.id === venue.ownerId) : undefined;
   const trust = owner?.playerTrust ?? 0;
   const isSignedArtist = state.signedArtistIds.includes(artist.id);
+  const fallbackPromoCost = (PROMOTION_TIERS[options?.promotionTier ?? 'none'] ?? PROMOTION_TIERS.none).cost;
 
   // Trusted contact (65+ trust) opens doors 1 escalafon earlier!
   const baseMinEsc = SHOW_MIN_ESCALAFON_BY_TIER[venue.tier];
@@ -182,8 +181,8 @@ export function canBookShow(
         rentCost: 0,
         securityCost: 0,
         artistCachet: artist.cachet,
-        promotionCost: PROMOTION_TIERS[options?.promotionTier ?? 'none'].cost,
-        upfrontCost: artist.cachet,
+        promotionCost: fallbackPromoCost,
+        upfrontCost: artist.cachet + fallbackPromoCost,
       };
 
   if (!isArtistUnlocked(artist)) {
@@ -272,8 +271,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   } = input;
 
   const clampedPriceFactor = Math.max(0.75, Math.min(1.4, ticketPriceFactor));
-  const promoCfg = PROMOTION_TIERS[promotionTier];
-  const presaleCfg = PRESALE_STRATEGIES[presaleStrategy];
+  const promoCfg = PROMOTION_TIERS[promotionTier] ?? PROMOTION_TIERS.none;
+  const presaleCfg = PRESALE_STRATEGIES[presaleStrategy] ?? PRESALE_STRATEGIES.none;
 
   // Stage A: Potential market (artist + city/venue taste + seasonality + live cityPulse)
   const cityTaste = city.gustos_musicales[artist.primaryGenre] ?? 35;
@@ -333,10 +332,10 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     reach * repFactor * conditionFactor * priceElasticity * presaleCfg.conversionLift * exhaustedMult,
   );
 
-  // Stage D: Competition & saturation
+  // Stage D: Competition & saturation (applied once here, never double-counted)
   const effectiveRivalPressurePct = Math.max(
     0,
-    Math.min(28, rivalPressurePct + Math.max(0, sameCityShowsThisWeek - 1) * 4),
+    Math.min(28, rivalPressurePct + Math.max(0, sameCityShowsThisWeek - 1) * 5),
   );
   const competitionMult = 1 - effectiveRivalPressurePct / 100;
   const demandAfterCompetition = Math.max(0, Math.round(intent * competitionMult));

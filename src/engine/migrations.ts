@@ -1,4 +1,5 @@
 import type { GameState } from '../types';
+import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoader';
 import { getSeasonForWeek } from './economyConfig';
 import {
@@ -9,7 +10,7 @@ import {
 
 /**
  * Pure schema migration pipeline.
- * Upgrades partial v0/v3.3 starter saves to CURRENT_SCHEMA_VERSION and backfills
+ * Upgrades partial v0/v1 starter saves to CURRENT_SCHEMA_VERSION and backfills
  * newly added cities, owners, venues, lots, and artists without wiping player progress.
  */
 export function migrateGameState(input: unknown): GameState {
@@ -44,13 +45,33 @@ export function migrateGameState(input: unknown): GameState {
     ...world.availableLots.filter((l) => !existingLotIds.has(l.id)),
   ];
 
+  const week = typeof raw.week === 'number' && raw.week >= 1 ? raw.week : base.week;
+  const escalafon = typeof raw.escalafon === 'number' ? raw.escalafon : base.escalafon;
+  const reputacion = typeof raw.reputacion === 'number' ? raw.reputacion : base.reputacion;
+
   const existingArtists = Array.isArray(raw.artists) ? raw.artists : [];
   const existingArtistIds = new Set(existingArtists.map((a) => a.id));
   const catalogArtists = getInitialArtists();
-  const mergedArtists = [
-    ...existingArtists,
-    ...catalogArtists.filter((a) => !existingArtistIds.has(a.id)),
-  ];
+  const backfilledArtists = catalogArtists
+    .filter((a) => !existingArtistIds.has(a.id))
+    .map((artist) => {
+      if (isArtistUnlocked(artist)) return artist;
+      const req = checkArtistUnlockRequirements(artist, {
+        week,
+        escalafon,
+        reputacion,
+        owners: mergedOwners,
+      });
+      if (req.ok) {
+        return {
+          ...artist,
+          isUnlocked: true,
+          unlockedAtWeek: artist.unlock?.minWeek ?? week,
+        };
+      }
+      return artist;
+    });
+  const mergedArtists = [...existingArtists, ...backfilledArtists];
 
   const defaultPulse = buildInitialCityPulse();
   const mergedPulse = { ...defaultPulse, ...(raw.cityPulse ?? {}) };
@@ -59,8 +80,6 @@ export function migrateGameState(input: unknown): GameState {
       mergedPulse[city.id] = defaultPulse[city.id]!;
     }
   }
-
-  const week = typeof raw.week === 'number' && raw.week >= 1 ? raw.week : base.week;
 
   return {
     ...base,

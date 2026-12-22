@@ -780,9 +780,16 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const isExhausted = state.energy < 20;
     const sameCityShowsThisWeek = bookingsToRun.filter((b) => {
       const bv = state.venues.find((v) => v.id === b.venueId);
-      return bv?.cityId === city.id;
+      const ba = state.artists.find((a) => a.id === b.artistId);
+      return (
+        bv?.cityId === city.id &&
+        bv.status !== 'closed' &&
+        ba !== undefined &&
+        isArtistUnlocked(ba) &&
+        ba.stage !== 'retirado'
+      );
     }).length;
-    const rivalPressurePct = computeRivalPressurePct(state, city.id, sameCityShowsThisWeek);
+    const rivalPressurePct = computeRivalPressurePct(state, city.id);
 
     const report = resolveShow({
       rngSeed: state.rngSeed,
@@ -814,7 +821,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const costs = report.rentCost + report.securityCost + report.artistCachet + promoCost;
     state.whiteCash -= costs;
     venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
-    const promoHype = PROMOTION_TIERS[promotionTier].hypeGain;
+    const promoHype = (PROMOTION_TIERS[promotionTier] ?? PROMOTION_TIERS.none).hypeGain;
     state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2) + promoHype, 0, 100);
     state.reputacion = clamp(state.reputacion + (report.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
     state.specialization.idolo = clamp(

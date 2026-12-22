@@ -29,6 +29,9 @@ describe('Schema migrations', () => {
     expect(migrated.owners.length).toBeGreaterThanOrEqual(10);
     expect(migrated.venues.length).toBeGreaterThanOrEqual(19);
     expect(migrated.artists.length).toBeGreaterThanOrEqual(30);
+    expect(migrated.artists.find((a) => a.id === 'art_cba_nueva_ola_alberdi')?.isUnlocked).toBe(true);
+    expect(migrated.artists.find((a) => a.id === 'art_tuc_fuego_del_jardin')?.isUnlocked).toBe(true);
+    expect(migrated.artists.find((a) => a.id === 'art_cba_nocturno_guemes')?.isUnlocked).toBe(false);
     expect(Object.keys(migrated.cityPulse)).toEqual(
       expect.arrayContaining(['cordoba', 'tucuman', 'santiago_del_estero', 'moron']),
     );

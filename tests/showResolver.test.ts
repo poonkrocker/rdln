@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeRivalPressurePct,
   createInitialGameState,
   estimateShowRange,
   getCityById,
@@ -148,5 +149,46 @@ describe('showResolver (convocatoria vs rentabilidad)', () => {
     expect(hot.scenarios.probable.attendance).toBeGreaterThan(cold.scenarios.probable.attendance);
     expect(hot.scenarios.conservative.attendance).toBeLessThanOrEqual(hot.scenarios.probable.attendance);
     expect(hot.scenarios.probable.attendance).toBeLessThanOrEqual(hot.scenarios.favorable.attendance);
+  });
+
+  it('applies same-city saturation exactly once and handles unknown runtime promo/presale safely', () => {
+    const state = createInitialGameState(42, 'cordoba');
+    const city = getCityById('cordoba')!;
+    const venue = state.venues.find((v) => v.id === 'cba_club_sanvicente')!;
+    const artist = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+
+    const baseRival = computeRivalPressurePct(state, 'cordoba');
+    const singleShow = resolveShow({
+      rngSeed: 42,
+      week: 3,
+      season: 'verano',
+      city,
+      venue,
+      artist,
+      playerHype: 30,
+      playerReputation: 40,
+      isOwnedByPlayer: false,
+      rivalPressurePct: baseRival,
+      sameCityShowsThisWeek: 1,
+    });
+    const doubleShow = resolveShow({
+      rngSeed: 42,
+      week: 3,
+      season: 'verano',
+      city,
+      venue,
+      artist,
+      playerHype: 30,
+      playerReputation: 40,
+      isOwnedByPlayer: false,
+      rivalPressurePct: baseRival,
+      sameCityShowsThisWeek: 2,
+      promotionTier: 'invalid_tier' as never,
+      presaleStrategy: 'invalid_strat' as never,
+    });
+
+    expect(singleShow.rivalPressurePct).toBe(baseRival);
+    expect(doubleShow.rivalPressurePct).toBe(Math.min(28, baseRival + 5));
+    expect(doubleShow.promotionCost).toBe(0);
   });
 });

@@ -364,7 +364,13 @@ export function Win95MainWindow({
           <CordobaMapView
             game={game}
             onSelectVenueForShow={(venueId) => {
-              const firstArtist = game.artists.find((a) => isArtistUnlocked(a) && a.stage !== 'retirado');
+              const firstArtist =
+                game.artists.find(
+                  (a) =>
+                    isArtistUnlocked(a) &&
+                    a.stage !== 'retirado' &&
+                    a.homeCityId === game.activeCityId,
+                ) ?? game.artists.find((a) => isArtistUnlocked(a) && a.stage !== 'retirado');
               if (firstArtist) {
                 const prev = staged.showBookings ?? [];
                 const next = prev.length > 0 ? [...prev] : [];
@@ -688,9 +694,14 @@ function ContactosView({
   const sponsors = SPONSOR_CATALOG.filter(
     (s) => s.cityId === 'all' || s.cityId === game.activeCityId,
   );
-  const freeAgents = game.artists.filter(
-    (a) => isArtistUnlocked(a) && a.rosterOwnerId === null && a.stage !== 'retirado',
-  );
+  const freeAgents = game.artists
+    .filter((a) => isArtistUnlocked(a) && a.rosterOwnerId === null && a.stage !== 'retirado')
+    .sort((a, b) => {
+      const aLocal = a.homeCityId === game.activeCityId ? 0 : 1;
+      const bLocal = b.homeCityId === game.activeCityId ? 0 : 1;
+      if (aLocal !== bLocal) return aLocal - bLocal;
+      return (b.unlockedAtWeek ?? 0) - (a.unlockedAtWeek ?? 0);
+    });
   const myRoster = game.artists.filter((a) => game.signedArtistIds.includes(a.id));
 
   return (
@@ -827,7 +838,7 @@ function ContactosView({
           ))}
         </div>
       )}
-      {freeAgents.slice(0, 6).map((a) => {
+      {freeAgents.map((a) => {
         const signCost = getArtistSigningCost(a, game.studiesCompleted);
         const queued = staged.signArtistId === a.id;
         return (
@@ -921,7 +932,16 @@ function FechaView({
 }) {
   const city = getCityById(game.activeCityId);
   const venues = game.venues.filter((v) => v.cityId === game.activeCityId && v.status !== 'closed');
-  const artists = game.artists.filter((a) => isArtistVisibleToPlayer(a) && a.stage !== 'retirado');
+  const artists = game.artists
+    .filter((a) => isArtistVisibleToPlayer(a) && a.stage !== 'retirado')
+    .sort((a, b) => {
+      const aUnlocked = isArtistUnlocked(a) ? 0 : 1;
+      const bUnlocked = isArtistUnlocked(b) ? 0 : 1;
+      if (aUnlocked !== bUnlocked) return aUnlocked - bUnlocked;
+      const aLocal = a.homeCityId === game.activeCityId ? 0 : 1;
+      const bLocal = b.homeCityId === game.activeCityId ? 0 : 1;
+      return aLocal - bLocal;
+    });
   const firstUnlockedArtist = artists.find((a) => isArtistUnlocked(a)) ?? artists[0];
   const maxShows = getMaxWeeklyShows(game.escalafon, game.studiesCompleted);
   const bookings = staged.showBookings ?? [];
@@ -946,7 +966,7 @@ function FechaView({
   const sameCityShowsCount =
     bookings.filter((b) => game.venues.find((v) => v.id === b.venueId)?.cityId === game.activeCityId)
       .length + 1;
-  const rivalPressurePct = computeRivalPressurePct(game, game.activeCityId, sameCityShowsCount);
+  const rivalPressurePct = computeRivalPressurePct(game, game.activeCityId);
 
   const bookCheck =
     selectedVenue && selectedArtist
@@ -1011,10 +1031,21 @@ function FechaView({
           {bookings.map((b, i) => {
             const v = game.venues.find((x) => x.id === b.venueId);
             const a = game.artists.find((x) => x.id === b.artistId);
+            const tags: string[] = [];
+            if (b.promotionTier && b.promotionTier !== 'none') {
+              tags.push(PROMOTION_TIERS[b.promotionTier]?.label ?? b.promotionTier);
+            }
+            if (b.presaleStrategy && b.presaleStrategy !== 'none') {
+              tags.push(PRESALE_STRATEGIES[b.presaleStrategy]?.label ?? b.presaleStrategy);
+            }
+            if (typeof b.ticketPriceFactor === 'number' && Math.abs(b.ticketPriceFactor - 1) >= 0.01) {
+              tags.push(`${Math.round(b.ticketPriceFactor * 100)}%`);
+            }
             return (
               <div key={`${b.venueId}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
                 <span className="font-bold truncate">
                   #{i + 1} {a?.name ?? b.artistId} @ {v?.name ?? b.venueId}
+                  {tags.length > 0 ? ` (${tags.join(' · ')})` : ''}
                 </span>
                 <button
                   type="button"
