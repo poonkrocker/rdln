@@ -387,31 +387,38 @@ export function canBookShow(
     };
   }
 
-  // Rival roster exclusivity parity
-  if (rosterOwner) {
-    if (rosterOwner.rivalHostility >= 65 && !rosterOwner.relationshipMemory?.allianceActive) {
-      return {
-        ok: false,
-        reason: `${rosterOwner.name} bloquea a ${artist.name} (artista de su roster) por alta hostilidad (${rosterOwner.rivalHostility}/100).`,
-        minEscalafon,
-        upfrontCost: costs.upfrontCost,
-        priorCommittedCost,
-        day: targetDay,
-      };
-    }
-    if (
-      rosterOwner.scheduledShow?.week === state.week &&
-      rosterOwner.scheduledShow.artistId === artist.id
-    ) {
-      return {
-        ok: false,
-        reason: `${artist.name} ya tiene fecha exclusiva cerrada con ${rosterOwner.name} esta semana.`,
-        minEscalafon,
-        upfrontCost: costs.upfrontCost,
-        priorCommittedCost,
-        day: targetDay,
-      };
-    }
+  // Rival roster hostility block applies to artists signed to that rival
+  if (
+    rosterOwner &&
+    rosterOwner.rivalHostility >= 65 &&
+    !rosterOwner.relationshipMemory?.allianceActive
+  ) {
+    return {
+      ok: false,
+      reason: `${rosterOwner.name} bloquea a ${artist.name} (artista de su roster) por alta hostilidad (${rosterOwner.rivalHostility}/100).`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
+    };
+  }
+
+  // Global promoter exclusivity: no double-booking any artist (free agent or roster) reserved by a non-allied NPC this week
+  const conflictingNpcOwner = state.owners.find(
+    (o) =>
+      !o.relationshipMemory?.allianceActive &&
+      o.scheduledShow?.week === state.week &&
+      o.scheduledShow.artistId === artist.id,
+  );
+  if (conflictingNpcOwner) {
+    return {
+      ok: false,
+      reason: `${artist.name} ya tiene fecha exclusiva cerrada con ${conflictingNpcOwner.name} esta semana.`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+      priorCommittedCost,
+      day: targetDay,
+    };
   }
 
   if (existing.some((b) => b.venueId === venue.id && b.day === targetDay)) {
@@ -881,4 +888,105 @@ export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
       },
     },
   };
+}
+
+/**
+ * Projects an artist's prior shows list for repeat-show forecasting by sequentially
+ * estimating probable attendance for any already-queued bookings of the same artist
+ * this week. Entries are tagged `isForecast: true` so forecast hypotheses are never
+ * mistaken for realized sellouts.
+ */
+export function buildProjectedArtistShows(
+  state: GameState,
+  artist: Artist,
+  existingBookings: ShowBookingDecision[],
+  options?: {
+    isExhausted?: boolean;
+    activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+    secondarySpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
+    sameCityShowsThisWeek?: number;
+  },
+): ArtistRecentShow[] {
+  const projected: ArtistRecentShow[] = [...(artist.recentShows ?? [])];
+  const sameArtistBookings = existingBookings.filter((b) => b.artistId === artist.id);
+  if (sameArtistBookings.length === 0) {
+    return projected;
+  }
+
+  const domSpec = getDominantSpecialization(state);
+  const activeSpecPerk =
+    options?.activeSpecPerk !== undefined
+      ? options.activeSpecPerk
+      : domSpec.active
+        ? domSpec.key
+        : null;
+  const secondarySpecPerk =
+    options?.secondarySpecPerk !== undefined
+      ? options.secondarySpecPerk
+      : domSpec.secondaryActive
+        ? domSpec.secondaryKey
+        : null;
+
+  const isSignedArtist = state.signedArtistIds.includes(artist.id);
+  const rosterOwner =
+    artist.rosterOwnerId && artist.rosterOwnerId !== 'player'
+      ? state.owners.find((o) => o.id === artist.rosterOwnerId)
+      : undefined;
+  const externalAgencyFee = Boolean(
+    rosterOwner && !rosterOwner.relationshipMemory?.allianceActive,
+  );
+
+  for (const b of sameArtistBookings) {
+    const bv = state.venues.find((v) => v.id === b.venueId);
+    const bc = bv ? getCityById(bv.cityId) : undefined;
+    if (!bv || !bc) continue;
+
+    const bOwned = state.ownedVenueIds.includes(bv.id);
+    const bOwner = !bOwned ? state.owners.find((o) => o.id === bv.ownerId) : undefined;
+    const sameCityCount =
+      options?.sameCityShowsThisWeek ??
+      existingBookings.filter(
+        (x) => state.venues.find((v) => v.id === x.venueId)?.cityId === bc.id,
+      ).length;
+
+    const priorEst = estimateShowRange({
+      rngSeed: state.rngSeed,
+      week: state.week,
+      season: state.season,
+      city: bc,
+      venue: bv,
+      artist,
+      playerHype: state.hype,
+      playerReputation: state.reputacion,
+      isOwnedByPlayer: bOwned,
+      ticketPriceFactor: b.ticketPriceFactor,
+      isSignedArtist,
+      ownerTrust: bOwner?.playerTrust ?? 0,
+      studiesCompleted: state.studiesCompleted,
+      isExhausted: options?.isExhausted,
+      promotionTier: b.promotionTier,
+      presaleStrategy: b.presaleStrategy,
+      cityPulse: state.cityPulse[bc.id] ?? null,
+      rivalPressurePct: computeRivalPressurePct(state, bc.id, artist.primaryGenre),
+      sameCityShowsThisWeek: Math.max(1, sameCityCount),
+      activeSpecPerk,
+      secondarySpecPerk,
+      day: b.day,
+      priorArtistShows: projected,
+      externalAgencyFee,
+    });
+
+    const probableAttendance = priorEst.scenarios.probable.attendance;
+    projected.push({
+      week: state.week,
+      cityId: bc.id,
+      venueId: bv.id,
+      attendance: probableAttendance,
+      capacity: bv.capacity,
+      soldOut: bv.capacity > 0 && probableAttendance >= bv.capacity * 0.95,
+      isForecast: true,
+    });
+  }
+
+  return projected;
 }

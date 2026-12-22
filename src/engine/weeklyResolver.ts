@@ -556,6 +556,14 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
     const onCooldown =
       typeof artist?.lastTourWeek === 'number' &&
       currentWeek - artist.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
+    const conflictingNpcForTour =
+      artist &&
+      state.owners.some(
+        (o) =>
+          !o.relationshipMemory?.allianceActive &&
+          o.scheduledShow?.week === currentWeek &&
+          o.scheduledShow.artistId === artist.id,
+      );
     if (
       artist &&
       targetCity &&
@@ -563,6 +571,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       state.signedArtistIds.includes(artist.id) &&
       artist.stage !== 'retirado' &&
       !onCooldown &&
+      !conflictingNpcForTour &&
       (artist.energy ?? 100) >= ARTIST_ECOSYSTEM_CONFIG.minEnergyToBook
     ) {
       const tourCost = getTourCost(artist);
@@ -1030,6 +1039,26 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       state.whiteCash -= NPC_ALLIANCE_CONFIG.cost;
       state.energy = clamp(state.energy - NPC_ALLIANCE_CONFIG.energyCost, 0, state.maxEnergy);
       partner.rivalHostility = clamp(partner.rivalHostility - 25, 0, 100);
+      if (partner.scheduledShow && partner.scheduledShow.week >= currentWeek && partner.scheduledShow.artistId) {
+        const cancelled = partner.scheduledShow;
+        const cancelledArtist = state.artists.find((a) => a.id === cancelled.artistId);
+        if (cancelledArtist) {
+          const cancelledVenueId = cancelled.venueId ?? cancelled.venueName;
+          const hadEntry = (cancelledArtist.recentShows ?? []).some(
+            (s) => s.week === cancelled.week && s.venueId === cancelledVenueId,
+          );
+          if (hadEntry) {
+            cancelledArtist.recentShows = (cancelledArtist.recentShows ?? []).filter(
+              (s) => !(s.week === cancelled.week && s.venueId === cancelledVenueId),
+            );
+            cancelledArtist.energy = clamp(
+              (cancelledArtist.energy ?? 100) + ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost,
+              0,
+              100,
+            );
+          }
+        }
+      }
       partner.scheduledShow = null;
       recordOwnerMemory(partner, 'alliance', currentWeek);
       state.specialization.titiritero = clamp(state.specialization.titiritero + 8, 0, 100);

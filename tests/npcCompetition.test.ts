@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARTIST_ECOSYSTEM_CONFIG,
   NPC_ALLIANCE_CONFIG,
+  canBookShow,
   computeRivalPressurePct,
   createInitialGameState,
   resolveWeek,
+  runNpcCompetitionTick,
 } from '../src/engine';
 
 describe('Phase 3 — Autonomous NPCs and competition', () => {
@@ -120,5 +123,129 @@ describe('Phase 3 — Autonomous NPCs and competition', () => {
     tucOwner.playerTrust = 80;
     state = resolveWeek(state, { workBaseShift: false, allyOwnerId: tucOwner.id });
     expect(state.owners.find((o) => o.id === tucOwner.id)?.relationshipMemory?.allianceActive).toBe(false);
+  });
+
+  it('P1.1: NPC artist with a scheduled show finishes with less energy than an idle artist across scheduling and show weeks', () => {
+    // Isolate Córdoba owner_cba_ruiz so scheduling is deterministic and verifiable
+    let state = createInitialGameState(321, 'cordoba');
+    for (const o of state.owners) {
+      if (o.id !== 'owner_cba_ruiz') {
+        o.cash = 0;
+        o.scheduledShow = null;
+      } else {
+        o.cash = 5_000_000;
+        o.scheduledShow = null;
+        o.rivalHostility = 60;
+      }
+    }
+
+    const bookedArtist = state.artists.find((a) => a.id === 'art_cba_la_banda_del_tunga')!;
+    const idleArtist = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    bookedArtist.energy = 85;
+    idleArtist.energy = 85;
+    bookedArtist.recentShows = [];
+    idleArtist.recentShows = [];
+
+    // Trigger NPC scheduling deterministically for week + 1
+    runNpcCompetitionTick(state, [], () => 0.01);
+    const ruizAfterSched = state.owners.find((o) => o.id === 'owner_cba_ruiz')!;
+    expect(ruizAfterSched.scheduledShow?.artistId).toBe(bookedArtist.id);
+    expect(ruizAfterSched.scheduledShow?.week).toBe(state.week + 1);
+    expect(bookedArtist.energy).toBe(85 - ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost);
+
+    // Run full week 1 -> week 2 where bookedArtist has a committed future show
+    const ruizScheduledWeek = ruizAfterSched.scheduledShow!.week;
+    state = createInitialGameState(321, 'cordoba');
+    for (const o of state.owners) {
+      if (o.id !== 'owner_cba_ruiz') {
+        o.cash = 0;
+        o.scheduledShow = null;
+      } else {
+        o.cash = 5_000_000;
+        o.scheduledShow = {
+          week: ruizScheduledWeek,
+          genre: bookedArtist.primaryGenre,
+          strength: 8,
+          venueName: 'Patio Alberdi',
+          venueId: 'cba_patio_alberdi',
+          artistId: bookedArtist.id,
+        };
+      }
+    }
+    const b1 = state.artists.find((a) => a.id === 'art_cba_la_banda_del_tunga')!;
+    const i1 = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    b1.energy = 85 - ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost;
+    b1.recentShows = [
+      {
+        week: ruizScheduledWeek,
+        cityId: 'cordoba',
+        venueId: 'cba_patio_alberdi',
+        attendance: 600,
+        capacity: 1350,
+        soldOut: false,
+      },
+    ];
+    i1.energy = 85;
+    i1.recentShows = [];
+
+    // Week 1 tick (scheduling week: b1 has future committed show -> must NOT get idle +26 recovery)
+    state = resolveWeek(state, { workBaseShift: false });
+    const bAfterSchedWeek = state.artists.find((a) => a.id === 'art_cba_la_banda_del_tunga')!;
+    const iAfterSchedWeek = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    expect(bAfterSchedWeek.energy!).toBeLessThan(iAfterSchedWeek.energy!);
+
+    // Prevent unrelated NPCs from booking i1 during week 2
+    for (const o of state.owners) {
+      if (o.id !== 'owner_cba_ruiz') o.cash = 0;
+    }
+    // Week 2 tick (show week: b1 plays committed show -> only +10 recovery, still strictly below idle)
+    state = resolveWeek(state, { workBaseShift: false });
+    const bAfterShowWeek = state.artists.find((a) => a.id === 'art_cba_la_banda_del_tunga')!;
+    const iAfterShowWeek = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    expect(bAfterShowWeek.energy!).toBeLessThan(iAfterShowWeek.energy!);
+    expect(bAfterShowWeek.energy).toBe(85 - ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost + 10);
+    expect(iAfterShowWeek.energy).toBe(100);
+  });
+
+  it('P1.2: blocks booking a free-agent artist reserved by a non-allied NPC in the same week', () => {
+    const state = createInitialGameState(456, 'cordoba');
+    state.escalafon = 7;
+    state.whiteCash = 10_000_000;
+    const ruiz = state.owners.find((o) => o.id === 'owner_cba_ruiz')!;
+    const freeArtist = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    const patio = state.venues.find((v) => v.id === 'cba_patio_alberdi')!;
+    expect(freeArtist.rosterOwnerId).toBeNull();
+
+    // Non-allied NPC reserves the free-agent artist for the current week
+    ruiz.rivalHostility = 10;
+    ruiz.scheduledShow = {
+      week: state.week,
+      genre: freeArtist.primaryGenre,
+      strength: 6,
+      venueName: 'Sala del Centro',
+      venueId: 'cba_sala_centro',
+      artistId: freeArtist.id,
+    };
+
+    const check = canBookShow(state, patio, freeArtist, { day: 'viernes' });
+    expect(check.ok).toBe(false);
+    expect(check.reason).toContain('fecha exclusiva');
+
+    const afterBlocked = resolveWeek(state, {
+      workBaseShift: false,
+      showBooking: { venueId: patio.id, artistId: freeArtist.id, day: 'viernes' },
+    });
+    expect(afterBlocked.lastWeekShowReports.length).toBe(0);
+    expect(afterBlocked.weeklyDigest.some((h) => h.text.includes('fecha exclusiva'))).toBe(true);
+
+    // Explicit alliance lifts the NPC conflict block
+    ruiz.relationshipMemory = {
+      favors: 2,
+      betrayals: 0,
+      truceActive: false,
+      allianceActive: true,
+    };
+    const checkAllied = canBookShow(state, patio, freeArtist, { day: 'viernes' });
+    expect(checkAllied.ok).toBe(true);
   });
 });

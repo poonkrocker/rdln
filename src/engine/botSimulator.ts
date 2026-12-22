@@ -12,7 +12,13 @@ import {
 import { createInitialGameState } from './initialState';
 import { computeNetWorth, getDominantSpecialization } from './progression';
 import { triggerArrest } from './riskResolver';
-import { canBookShow, computeRivalPressurePct, estimateShowRange, pickNextFreeShowDay } from './showResolver';
+import {
+  buildProjectedArtistShows,
+  canBookShow,
+  computeRivalPressurePct,
+  estimateShowRange,
+  pickNextFreeShowDay,
+} from './showResolver';
 import { resolveEventChoice, resolveWeek } from './weeklyResolver';
 
 export type BotProfile =
@@ -251,22 +257,11 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
               a.rosterOwnerId && a.rosterOwnerId !== 'player'
                 ? state.owners.find((o) => o.id === a.rosterOwnerId)
                 : undefined;
-            const priorArtistShows = [
-              ...(a.recentShows ?? []),
-              ...bookings
-                .filter((b) => b.artistId === a.id)
-                .map((b) => {
-                  const bv = state.venues.find((x) => x.id === b.venueId);
-                  return {
-                    week: state.week,
-                    cityId: city.id,
-                    venueId: b.venueId,
-                    attendance: bv?.capacity ?? 0,
-                    capacity: bv?.capacity ?? 1,
-                    soldOut: false,
-                  };
-                }),
-            ];
+            const priorArtistShows = buildProjectedArtistShows(state, a, bookings, {
+              activeSpecPerk,
+              secondarySpecPerk,
+              sameCityShowsThisWeek: bookings.length + 1,
+            });
             const est = estimateShowRange({
               rngSeed: state.rngSeed,
               week: state.week,

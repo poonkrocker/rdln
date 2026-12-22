@@ -14,6 +14,7 @@ import {
   SHOW_MIN_ESCALAFON_BY_TIER,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
+  buildProjectedArtistShows,
   canBookShow,
   canEnrollStudy,
   computeLaunderNet,
@@ -1235,24 +1236,14 @@ function FechaView({
     selectedArtist?.primaryGenre,
   );
 
-  // Project prior shows for selected artist including already-queued bookings this week
+  // Project prior shows for selected artist using probable attendance for queued bookings this week
   const projectedPriorArtistShows = selectedArtist
-    ? [
-        ...(selectedArtist.recentShows ?? []),
-        ...bookings
-          .filter((b) => b.artistId === selectedArtist.id)
-          .map((b) => {
-            const bv = game.venues.find((v) => v.id === b.venueId);
-            return {
-              week: game.week,
-              cityId: bv?.cityId ?? game.activeCityId,
-              venueId: b.venueId,
-              attendance: bv?.capacity ?? 0,
-              capacity: bv?.capacity ?? 1,
-              soldOut: false,
-            };
-          }),
-      ]
+    ? buildProjectedArtistShows(game, selectedArtist, bookings, {
+        isExhausted: energyAvailable * 10 < 20,
+        activeSpecPerk,
+        secondarySpecPerk,
+        sameCityShowsThisWeek: sameCityShowsCount,
+      })
     : undefined;
 
   const bookCheck =

@@ -141,6 +141,36 @@ export function runNpcCompetitionTick(
       owner.goal = getDefaultGoalForArchetype(owner.archetype);
     }
 
+    // Execute/record scheduled show occurring this week if not yet deducted (e.g. seeded state)
+    if (
+      owner.scheduledShow &&
+      owner.scheduledShow.week === state.week &&
+      owner.scheduledShow.artistId &&
+      !owner.relationshipMemory?.allianceActive
+    ) {
+      const scheduledArtist = state.artists.find((a) => a.id === owner.scheduledShow?.artistId);
+      const alreadyRecorded = (scheduledArtist?.recentShows ?? []).some(
+        (s) => s.week === state.week,
+      );
+      if (scheduledArtist && !alreadyRecorded) {
+        const venueCap =
+          state.venues.find((v) => v.id === owner.scheduledShow?.venueId)?.capacity ?? 400;
+        const estAtt = Math.round(venueCap * 0.6);
+        scheduledArtist.energy = Math.max(
+          0,
+          (scheduledArtist.energy ?? 100) - ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost,
+        );
+        recordArtistRecentShow(scheduledArtist, {
+          week: state.week,
+          cityId: owner.cityId,
+          venueId: owner.scheduledShow.venueId ?? owner.scheduledShow.venueName,
+          attendance: estAtt,
+          capacity: venueCap,
+          soldOut: false,
+        });
+      }
+    }
+
     // Clear expired autonomous show & settle bounded box-office result
     if (owner.scheduledShow && owner.scheduledShow.week < state.week) {
       owner.scheduledShow = null;
@@ -223,7 +253,10 @@ export function runNpcCompetitionTick(
 
       if (favoredArtist) {
         bookedNpcArtistIds.add(favoredArtist.id);
-        favoredArtist.energy = Math.max(0, (favoredArtist.energy ?? 100) - 24);
+        favoredArtist.energy = Math.max(
+          0,
+          (favoredArtist.energy ?? 100) - ARTIST_ECOSYSTEM_CONFIG.showArtistEnergyCost,
+        );
         recordArtistRecentShow(favoredArtist, {
           week: showWeek,
           cityId: owner.cityId,

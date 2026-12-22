@@ -28,6 +28,7 @@ export interface ArtistRecentShow {
   attendance: number;
   capacity: number;
   soldOut: boolean;
+  isForecast?: boolean;
 }
 
 export interface Artist {

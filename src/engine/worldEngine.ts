@@ -146,7 +146,11 @@ export function runWorldEngineTick(
       continue;
     }
 
-    if (artist.rosterOwnerId !== null && typeof artist.contractWeeksLeft === 'number') {
+    if (
+      isArtistUnlocked(artist) &&
+      artist.rosterOwnerId !== null &&
+      typeof artist.contractWeeksLeft === 'number'
+    ) {
       artist.contractWeeksLeft -= 1;
       if (artist.contractWeeksLeft <= 0) {
         const wasPlayer = artist.rosterOwnerId === 'player';
@@ -167,12 +171,22 @@ export function runWorldEngineTick(
 
     if (isArtistUnlocked(artist)) {
       const showsThisWeek = (artist.recentShows ?? []).filter((s) => s.week === state.week).length;
+      const hasCommittedFutureShow =
+        (artist.recentShows ?? []).some((s) => s.week > state.week) ||
+        state.owners.some(
+          (o) =>
+            !o.relationshipMemory?.allianceActive &&
+            o.scheduledShow?.artistId === artist.id &&
+            o.scheduledShow.week > state.week,
+        );
       const recovery =
-        showsThisWeek === 0
-          ? 26
-          : showsThisWeek === 1
+        showsThisWeek > 0
+          ? showsThisWeek === 1
             ? 10
-            : 4;
+            : 4
+          : hasCommittedFutureShow
+            ? 0
+            : 26;
       artist.energy = Math.min(100, Math.max(0, (artist.energy ?? 100) + recovery));
     }
   }

@@ -73,8 +73,16 @@ export function hydrateArtistEcosystem(artist: Artist): Artist {
     88,
   );
 
+  const contractWeeksLeft =
+    artist.rosterOwnerId !== null
+      ? typeof artist.contractWeeksLeft === 'number' && artist.contractWeeksLeft > 0
+        ? Math.round(artist.contractWeeksLeft)
+        : ARTIST_ECOSYSTEM_CONFIG.defaultContractWeeks
+      : undefined;
+
   return {
     ...artist,
+    contractWeeksLeft,
     popularityByCity: mergedPop,
     fanLoyalty: typeof artist.fanLoyalty === 'number' ? clamp(artist.fanLoyalty, 0, 100) : defaultLoyalty,
     growthPotential:
@@ -132,7 +140,9 @@ export function computeRepeatShowMultiplier(
     const sameCity = s.cityId === cityId;
     if (!sameVenue && !sameCity) continue;
 
-    const soldOut = s.soldOut || (s.capacity > 0 && s.attendance >= s.capacity * 0.95);
+    const soldOut = s.isForecast
+      ? Boolean(s.soldOut)
+      : s.soldOut || (s.capacity > 0 && s.attendance >= s.capacity * 0.95);
     let penalty = 0;
 
     if (delta === 0) {
