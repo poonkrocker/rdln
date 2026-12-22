@@ -13,12 +13,15 @@ import {
   checkEscalafonCriteria,
   estimateConcessionNetProfit,
   estimateShowRange,
+  formatArtistUnlockHint,
   getArtistSigningCost,
   getCities,
   getCityById,
   getExtraGigs,
   getMaxBarConcessions,
   getMaxWeeklyShows,
+  isArtistUnlocked,
+  isArtistVisibleToPlayer,
   runAllBotSimulations,
   type BotProfileSummary,
 } from '../engine';
@@ -358,7 +361,7 @@ export function Win95MainWindow({
           <CordobaMapView
             game={game}
             onSelectVenueForShow={(venueId) => {
-              const firstArtist = game.artists.find((a) => a.stage !== 'retirado');
+              const firstArtist = game.artists.find((a) => isArtistUnlocked(a) && a.stage !== 'retirado');
               if (firstArtist) {
                 const prev = staged.showBookings ?? [];
                 const next = prev.length > 0 ? [...prev] : [];
@@ -682,7 +685,9 @@ function ContactosView({
   const sponsors = SPONSOR_CATALOG.filter(
     (s) => s.cityId === 'all' || s.cityId === game.activeCityId,
   );
-  const freeAgents = game.artists.filter((a) => a.rosterOwnerId === null && a.stage !== 'retirado');
+  const freeAgents = game.artists.filter(
+    (a) => isArtistUnlocked(a) && a.rosterOwnerId === null && a.stage !== 'retirado',
+  );
   const myRoster = game.artists.filter((a) => game.signedArtistIds.includes(a.id));
 
   return (
@@ -819,7 +824,7 @@ function ContactosView({
           ))}
         </div>
       )}
-      {freeAgents.slice(0, 4).map((a) => {
+      {freeAgents.slice(0, 6).map((a) => {
         const signCost = getArtistSigningCost(a, game.studiesCompleted);
         const queued = staged.signArtistId === a.id;
         return (
@@ -913,13 +918,14 @@ function FechaView({
 }) {
   const city = getCityById(game.activeCityId);
   const venues = game.venues.filter((v) => v.cityId === game.activeCityId && v.status !== 'closed');
-  const artists = game.artists.filter((a) => a.stage !== 'retirado');
+  const artists = game.artists.filter((a) => isArtistVisibleToPlayer(a) && a.stage !== 'retirado');
+  const firstUnlockedArtist = artists.find((a) => isArtistUnlocked(a)) ?? artists[0];
   const maxShows = getMaxWeeklyShows(game.escalafon, game.studiesCompleted);
   const bookings = staged.showBookings ?? [];
   const unlockedSponsors = SPONSOR_CATALOG.filter((s) => game.unlockedSponsorIds.includes(s.id));
 
   const [draftVenueId, setDraftVenueId] = useState<string>(venues[0]?.id ?? '');
-  const [draftArtistId, setDraftArtistId] = useState<string>(artists[0]?.id ?? '');
+  const [draftArtistId, setDraftArtistId] = useState<string>(firstUnlockedArtist?.id ?? '');
 
   const selectedVenue = venues.find((v) => v.id === draftVenueId) ?? venues[0];
   const selectedArtist = artists.find((a) => a.id === draftArtistId) ?? artists[0];
@@ -1040,10 +1046,13 @@ function FechaView({
             >
               {artists.map((a) => {
                 const signed = game.signedArtistIds.includes(a.id);
+                const unlocked = isArtistUnlocked(a);
+                const lockHint = !unlocked ? ` · [Bloq: ${formatArtistUnlockHint(a, game.owners)}]` : '';
                 return (
                   <option key={a.id} value={a.id}>
                     {signed ? '★ ' : ''}
-                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)})
+                    {!unlocked ? '🔒 ' : ''}
+                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)}){lockHint}
                   </option>
                 );
               })}

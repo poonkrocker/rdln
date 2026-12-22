@@ -7,6 +7,7 @@ import type {
   WeeklyDecisions,
   WeeklyHeadline,
 } from '../types';
+import { isArtistUnlocked } from './artistUnlocks';
 import { getCityById, getExtraGigById } from './dataLoader';
 import {
   CONCESSION_CONFIG,
@@ -497,7 +498,12 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
   // Sign a free-agent artist to player's roster
   if (decisions.signArtistId && !state.signedArtistIds.includes(decisions.signArtistId)) {
     const artist = state.artists.find((a) => a.id === decisions.signArtistId);
-    if (artist && artist.rosterOwnerId === null && artist.stage !== 'retirado') {
+    if (
+      artist &&
+      isArtistUnlocked(artist) &&
+      artist.rosterOwnerId === null &&
+      artist.stage !== 'retirado'
+    ) {
       const signCost = getArtistSigningCost(artist, state.studiesCompleted);
       if (state.whiteCash >= signCost) {
         state.whiteCash -= signCost;

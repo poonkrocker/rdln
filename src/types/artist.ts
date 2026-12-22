@@ -7,6 +7,20 @@ export type ArtistLifecycleStage =
   | 'desgaste'
   | 'retirado';
 
+export type ArtistUnlockVisibility = 'visible_locked' | 'hidden_until_unlock';
+
+export interface ArtistUnlockCondition {
+  minWeek?: number;
+  minEscalafon?: number;
+  minReputation?: number;
+  minOwnerTrust?: {
+    ownerId: string;
+    trust: number;
+  };
+  visibility: ArtistUnlockVisibility;
+  formationHeadline?: string;
+}
+
 export interface Artist {
   id: string;
   name: string;
@@ -18,4 +32,7 @@ export interface Artist {
   stage: ArtistLifecycleStage;
   weeksInStage: number;
   rosterOwnerId: string | null;
+  isUnlocked?: boolean;
+  unlockedAtWeek?: number;
+  unlock?: ArtistUnlockCondition;
 }

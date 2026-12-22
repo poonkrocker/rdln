@@ -1,4 +1,5 @@
 import type { GameState, MusicGenre, WeeklyHeadline } from '../types';
+import { isArtistUnlocked, processArtistUnlocks } from './artistUnlocks';
 import { getCities } from './dataLoader';
 import { ARTIST_STAGE_MODIFIERS } from './economyConfig';
 import { createSeededRng, deriveSeed } from './rng';
@@ -127,7 +128,7 @@ export function runWorldEngineTick(
 
   // 3. Artist lifecycle progression (GDD §3.6)
   for (const artist of state.artists) {
-    if (artist.stage === 'retirado') continue;
+    if (!isArtistUnlocked(artist) || artist.stage === 'retirado') continue;
     artist.weeksInStage += 1;
     const limit = ARTIST_STAGE_MODIFIERS[artist.stage].durationWeeks;
     if (artist.weeksInStage >= limit && rng() < 0.35) {
@@ -154,6 +155,9 @@ export function runWorldEngineTick(
       }
     }
   }
+
+  // 4. Progressive artist unlocks (time-based new bands & escalafon/trust unlocks)
+  processArtistUnlocks(state, headlines);
 
   // Fill with calm flavor headlines so digest always sits in 3-6 items
   const fillerPool = [

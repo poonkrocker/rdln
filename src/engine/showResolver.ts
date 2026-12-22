@@ -1,4 +1,5 @@
 import type { Artist, CityConfig, GameState, Season, ShowReport, Sponsor, Venue } from '../types';
+import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCityById } from './dataLoader';
 import {
   ARTIST_STAGE_MODIFIERS,
@@ -122,6 +123,16 @@ export function canBookShow(
         studiesCompleted: state.studiesCompleted,
       })
     : { rentCost: 0, securityCost: 0, artistCachet: artist.cachet, upfrontCost: artist.cachet };
+
+  if (!isArtistUnlocked(artist)) {
+    const req = checkArtistUnlockRequirements(artist, state);
+    return {
+      ok: false,
+      reason: `${artist.name} todavía está bloqueado (${req.reason ?? 'no disponible'}).`,
+      minEscalafon,
+      upfrontCost: costs.upfrontCost,
+    };
+  }
 
   if (artist.stage === 'retirado') {
     return {

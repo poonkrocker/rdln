@@ -138,5 +138,349 @@
     "stage": "desgaste",
     "weeksInStage": 10,
     "rosterOwnerId": "owner_cba_farias"
+  },
+  {
+    "id": "art_cba_cumbia_alta",
+    "name": "La Alta Cumbia",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "cuarteto",
+    "drawPower": 46,
+    "cachet": 205000,
+    "stage": "emergente",
+    "weeksInStage": 2,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_tuc_tierra_brava",
+    "name": "Tierra Brava",
+    "homeCityId": "tucuman",
+    "primaryGenre": "folklore",
+    "secondaryGenre": "guaracha",
+    "drawPower": 58,
+    "cachet": 310000,
+    "stage": "meseta",
+    "weeksInStage": 5,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_sgo_duo_banda",
+    "name": "La Banda del Río",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "guaracha",
+    "secondaryGenre": "cumbia",
+    "drawPower": 47,
+    "cachet": 215000,
+    "stage": "emergente",
+    "weeksInStage": 3,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_mor_los_del_anden",
+    "name": "Los del Andén",
+    "homeCityId": "moron",
+    "primaryGenre": "rkt",
+    "secondaryGenre": "cumbia",
+    "drawPower": 45,
+    "cachet": 200000,
+    "stage": "emergente",
+    "weeksInStage": 2,
+    "rosterOwnerId": null
+  },
+  {
+    "id": "art_cba_santi_la_22",
+    "name": "Santi & La 22",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "cachengue",
+    "drawPower": 86,
+    "cachet": 1250000,
+    "stage": "pico",
+    "weeksInStage": 4,
+    "rosterOwnerId": "owner_cba_ruiz",
+    "isUnlocked": false,
+    "unlock": {
+      "minOwnerTrust": {
+        "ownerId": "owner_cba_ruiz",
+        "trust": 50
+      },
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_cba_la_docta_sinfonica",
+    "name": "La Docta Sinfónica",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "folklore",
+    "drawPower": 80,
+    "cachet": 980000,
+    "stage": "meseta",
+    "weeksInStage": 6,
+    "rosterOwnerId": "owner_cba_sindicato",
+    "isUnlocked": false,
+    "unlock": {
+      "minEscalafon": 4,
+      "minReputation": 50,
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_tuc_titanes_del_jardin",
+    "name": "Los Titanes del Jardín",
+    "homeCityId": "tucuman",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "cuarteto",
+    "drawPower": 84,
+    "cachet": 1050000,
+    "stage": "pico",
+    "weeksInStage": 3,
+    "rosterOwnerId": "owner_tuc_salazar",
+    "isUnlocked": false,
+    "unlock": {
+      "minEscalafon": 3,
+      "minOwnerTrust": {
+        "ownerId": "owner_tuc_salazar",
+        "trust": 40
+      },
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_sgo_el_embajador",
+    "name": "El Embajador",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "guaracha",
+    "secondaryGenre": "cumbia",
+    "drawPower": 90,
+    "cachet": 1380000,
+    "stage": "pico",
+    "weeksInStage": 5,
+    "rosterOwnerId": "owner_sgo_chazarreta",
+    "isUnlocked": false,
+    "unlock": {
+      "minEscalafon": 5,
+      "minReputation": 60,
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_mor_reina_del_oeste",
+    "name": "La Reina del Oeste",
+    "homeCityId": "moron",
+    "primaryGenre": "rkt",
+    "secondaryGenre": "cachengue",
+    "drawPower": 92,
+    "cachet": 1680000,
+    "stage": "pico",
+    "weeksInStage": 4,
+    "rosterOwnerId": "owner_mor_ferreyra",
+    "isUnlocked": false,
+    "unlock": {
+      "minEscalafon": 6,
+      "minOwnerTrust": {
+        "ownerId": "owner_mor_ferreyra",
+        "trust": 45
+      },
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_mor_via_muerta",
+    "name": "Vía Muerta",
+    "homeCityId": "moron",
+    "primaryGenre": "rock_indie",
+    "secondaryGenre": "cachengue",
+    "drawPower": 70,
+    "cachet": 620000,
+    "stage": "meseta",
+    "weeksInStage": 5,
+    "rosterOwnerId": "owner_mor_villalba",
+    "isUnlocked": false,
+    "unlock": {
+      "minEscalafon": 3,
+      "minReputation": 42,
+      "visibility": "visible_locked"
+    }
+  },
+  {
+    "id": "art_cba_nueva_ola_alberdi",
+    "name": "La Nueva de Alberdi",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "cumbia",
+    "drawPower": 48,
+    "cachet": 210000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 4,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Se formó La Nueva de Alberdi! Músicos jóvenes de Córdoba lanzaron proyecto de cuarteto y buscan primera fecha."
+    }
+  },
+  {
+    "id": "art_mor_pibes_estacion",
+    "name": "Pibes de la Estación",
+    "homeCityId": "moron",
+    "primaryGenre": "rkt",
+    "secondaryGenre": "cachengue",
+    "drawPower": 52,
+    "cachet": 260000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 8,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Debut en el Oeste! Se armó Pibes de la Estación, nueva banda de RKT que ya la rompe en las previas de Morón."
+    }
+  },
+  {
+    "id": "art_tuc_fuego_del_jardin",
+    "name": "Fuego del Jardín",
+    "homeCityId": "tucuman",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "guaracha",
+    "drawPower": 50,
+    "cachet": 230000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 12,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Nueva banda en Tucumán! Se formó Fuego del Jardín fusionando cumbia y guaracha en Ciudadela."
+    }
+  },
+  {
+    "id": "art_cba_nocturno_guemes",
+    "name": "Nocturno Güemes",
+    "homeCityId": "cordoba",
+    "primaryGenre": "rock_indie",
+    "secondaryGenre": "cachengue",
+    "drawPower": 54,
+    "cachet": 280000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 16,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Nace Nocturno Güemes! Una nueva banda indie-fiesta debuta en los bares de Nueva Córdoba y Güemes."
+    }
+  },
+  {
+    "id": "art_sgo_los_del_salitre",
+    "name": "Los del Salitre",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "folklore",
+    "secondaryGenre": "guaracha",
+    "drawPower": 56,
+    "cachet": 290000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 20,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Nueva peña en Santiago! Se formó Los del Salitre y promete llenar las noches de la Costanera."
+    }
+  },
+  {
+    "id": "art_cba_dj_kiki_nva",
+    "name": "DJ Kiki Nva Cba",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cachengue",
+    "secondaryGenre": "rkt",
+    "drawPower": 60,
+    "cachet": 350000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 24,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Irrupción en las cabinas! Arrancó DJ Kiki Nva Cba, fenómeno de cachengue entre los universitarios."
+    }
+  },
+  {
+    "id": "art_mor_tren_sarmiento",
+    "name": "La del Tren Sarmiento",
+    "homeCityId": "moron",
+    "primaryGenre": "cumbia",
+    "secondaryGenre": "rkt",
+    "drawPower": 58,
+    "cachet": 330000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 28,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Se formó La del Tren Sarmiento! Nueva orquesta de cumbia del oeste buscando escenario propio."
+    }
+  },
+  {
+    "id": "art_tuc_chango_electrico",
+    "name": "Chango Eléctrico",
+    "homeCityId": "tucuman",
+    "primaryGenre": "folklore",
+    "secondaryGenre": "rock_indie",
+    "drawPower": 55,
+    "cachet": 300000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 32,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Debut sorpresa en Tucumán! Se formó Chango Eléctrico, un cruce de folklore y guitarras en vivo."
+    }
+  },
+  {
+    "id": "art_sgo_fiebre_de_la_banda",
+    "name": "Fiebre de La Banda",
+    "homeCityId": "santiago_del_estero",
+    "primaryGenre": "guaracha",
+    "secondaryGenre": "cumbia",
+    "drawPower": 64,
+    "cachet": 410000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 36,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Explotó una nueva banda santiagueña! Se formó Fiebre de La Banda con un sonido de guaracha moderna."
+    }
+  },
+  {
+    "id": "art_cba_tunga_3000",
+    "name": "Tunga 3000",
+    "homeCityId": "cordoba",
+    "primaryGenre": "cuarteto",
+    "secondaryGenre": "cachengue",
+    "drawPower": 68,
+    "cachet": 490000,
+    "stage": "emergente",
+    "weeksInStage": 0,
+    "rosterOwnerId": null,
+    "isUnlocked": false,
+    "unlock": {
+      "minWeek": 42,
+      "visibility": "hidden_until_unlock",
+      "formationHeadline": "¡Nace Tunga 3000! Una banda de cuarteto electrónico formada por ex músicos del circuito cordobés."
+    }
   }
 ]

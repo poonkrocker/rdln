@@ -134,6 +134,11 @@ export function validateStaticData(): { ok: boolean; errors: string[] } {
     if (artist.rosterOwnerId !== null && !ownerIds.has(artist.rosterOwnerId)) {
       errors.push(`Artist ${artist.id} references unknown rosterOwnerId: ${artist.rosterOwnerId}`);
     }
+    if (artist.unlock?.minOwnerTrust && !ownerIds.has(artist.unlock.minOwnerTrust.ownerId)) {
+      errors.push(
+        `Artist ${artist.id} unlock references unknown ownerId: ${artist.unlock.minOwnerTrust.ownerId}`,
+      );
+    }
     artistIds.add(artist.id);
   }
 

@@ -46,9 +46,10 @@ export function migrateGameState(input: unknown): GameState {
 
   const existingArtists = Array.isArray(raw.artists) ? raw.artists : [];
   const existingArtistIds = new Set(existingArtists.map((a) => a.id));
+  const catalogArtists = getInitialArtists();
   const mergedArtists = [
     ...existingArtists,
-    ...getInitialArtists().filter((a) => !existingArtistIds.has(a.id)),
+    ...catalogArtists.filter((a) => !existingArtistIds.has(a.id)),
   ];
 
   const defaultPulse = buildInitialCityPulse();

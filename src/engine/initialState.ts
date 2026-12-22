@@ -2,7 +2,7 @@ import type { CityId, CityPulseState, GameState, MusicGenre } from '../types';
 import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoader';
 import { getSeasonForWeek } from './economyConfig';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export function buildInitialCityPulse(): Record<string, CityPulseState> {
   const pulse: Record<string, CityPulseState> = {};

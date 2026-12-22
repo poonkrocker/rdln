@@ -61,10 +61,15 @@ describe('Static data integrity', () => {
     expect(gigs.length).toBe(16);
   });
 
-  it('contains 12 artists covering all 7 genres', () => {
+  it('contains at least 30 artists covering all 7 genres with progressive unlocks', () => {
     const artists = getInitialArtists();
-    expect(artists.length).toBe(12);
+    expect(artists.length).toBeGreaterThanOrEqual(30);
     const genres = new Set(artists.map((a) => a.primaryGenre));
     expect(genres.size).toBe(7);
+
+    const visibleLocked = artists.filter((a) => a.isUnlocked === false && a.unlock?.visibility === 'visible_locked');
+    const hiddenLocked = artists.filter((a) => a.isUnlocked === false && a.unlock?.visibility === 'hidden_until_unlock');
+    expect(visibleLocked.length).toBeGreaterThanOrEqual(4);
+    expect(hiddenLocked.length).toBeGreaterThanOrEqual(8);
   });
 });

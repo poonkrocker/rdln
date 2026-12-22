@@ -28,7 +28,7 @@ describe('Schema migrations', () => {
     expect(migrated.badLuckStreakMainVenue).toBe(1);
     expect(migrated.owners.length).toBeGreaterThanOrEqual(10);
     expect(migrated.venues.length).toBeGreaterThanOrEqual(19);
-    expect(migrated.artists.length).toBe(12);
+    expect(migrated.artists.length).toBeGreaterThanOrEqual(30);
     expect(Object.keys(migrated.cityPulse)).toEqual(
       expect.arrayContaining(['cordoba', 'tucuman', 'santiago_del_estero', 'moron']),
     );

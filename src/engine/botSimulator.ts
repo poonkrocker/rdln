@@ -1,4 +1,5 @@
 import type { GameState, ShowBookingDecision, WeeklyDecisions } from '../types';
+import { isArtistUnlocked } from './artistUnlocks';
 import {
   CONCESSION_CONFIG,
   STUDY_CATALOG,
@@ -130,7 +131,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
     // Sign an affordable emerging free-agent artist when flush
     if (state.signedArtistIds.length === 0 && state.whiteCash >= 700_000) {
       const freeArtist = state.artists
-        .filter((a) => a.rosterOwnerId === null && a.stage !== 'retirado')
+        .filter((a) => isArtistUnlocked(a) && a.rosterOwnerId === null && a.stage !== 'retirado')
         .sort((a, b) => a.cachet - b.cachet)[0];
       if (freeArtist && state.whiteCash >= getArtistSigningCost(freeArtist, state.studiesCompleted) + 250_000) {
         decisions.signArtistId = freeArtist.id;
@@ -143,7 +144,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
         .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
         .sort((a, b) => b.capacity - a.capacity);
       const localArtists = state.artists
-        .filter((a) => a.stage !== 'retirado' && a.homeCityId === state.activeCityId)
+        .filter((a) => isArtistUnlocked(a) && a.stage !== 'retirado' && a.homeCityId === state.activeCityId)
         .sort((a, b) => a.cachet - b.cachet);
       const bookings: ShowBookingDecision[] = [];
       for (const v of affordableVenues) {
@@ -169,7 +170,7 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
       .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
       .sort((a, b) => b.capacity - a.capacity)[0];
     const biggestArtist = [...state.artists]
-      .filter((a) => a.stage !== 'retirado')
+      .filter((a) => isArtistUnlocked(a) && a.stage !== 'retirado')
       .sort((a, b) => b.drawPower - a.drawPower)[0];
     if (biggestVenue && biggestArtist) {
       decisions.showBooking = {
