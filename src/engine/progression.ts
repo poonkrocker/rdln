@@ -74,6 +74,10 @@ export interface DominantSpecializationInfo {
   score: number;
   active: boolean;
   perkSummary: string;
+  secondaryKey: SpecializationKey | null;
+  secondaryLabel: string | null;
+  secondaryScore: number;
+  secondaryActive: boolean;
 }
 
 export function getDominantSpecialization(state: GameState): DominantSpecializationInfo {
@@ -83,25 +87,30 @@ export function getDominantSpecialization(state: GameState): DominantSpecializat
       key: 'magnate',
       label: 'Magnate',
       score: magnate,
-      perkSummary: '-8% alquiler de locales (activo desde 40)',
+      perkSummary: '-8% alquiler de locales (activo desde 40; -4% sec. desde 75)',
     },
     {
       key: 'idolo',
       label: 'Ídolo',
       score: idolo,
-      perkSummary: '+8% alcance orgánico en fechas (activo desde 40)',
+      perkSummary: '+8% alcance orgánico en fechas (activo desde 40; +4% sec. desde 75)',
     },
     {
       key: 'titiritero',
       label: 'Titiritero',
       score: titiritero,
-      perkSummary: '-4 pts presión rival en la plaza (activo desde 40)',
+      perkSummary: '-4 pts presión rival en la plaza (activo desde 40; -2 sec. desde 75)',
     },
   ];
   entries.sort((a, b) => b.score - a.score);
   const top = entries[0]!;
+  const second = entries[1]!;
   return {
     ...top,
     active: top.score >= 40,
+    secondaryKey: second.score >= 75 ? second.key : null,
+    secondaryLabel: second.label,
+    secondaryScore: second.score,
+    secondaryActive: second.score >= 75,
   };
 }

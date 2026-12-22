@@ -21,6 +21,16 @@ export interface ArtistUnlockCondition {
   formationHeadline?: string;
 }
 
+export interface ArtistRecentShow {
+  week: number;
+  cityId: CityId;
+  venueId: string;
+  attendance: number;
+  capacity: number;
+  soldOut: boolean;
+  isForecast?: boolean;
+}
+
 export interface Artist {
   id: string;
   name: string;
@@ -42,4 +52,9 @@ export interface Artist {
   showsPlayed?: number;
   lastTourWeek?: number;
   contractWeeksLeft?: number;
+  // Audit fixes — energy, recency cannibalization, collab cooldown, retirement cycles
+  energy?: number;
+  recentShows?: ArtistRecentShow[];
+  lastCollabWeek?: number;
+  desgasteCycles?: number;
 }

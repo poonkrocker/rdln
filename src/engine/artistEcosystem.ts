@@ -1,4 +1,4 @@
-import type { Artist, CityId } from '../types';
+import type { Artist, ArtistRecentShow, CityId } from '../types';
 import { getCities } from './dataLoader';
 import { hashSeed } from './rng';
 
@@ -7,11 +7,13 @@ export const ARTIST_ECOSYSTEM_CONFIG = {
   tourCostRatio: 0.4,
   tourGrossRatio: 0.52,
   tourEnergyCost: 10,
+  tourArtistEnergyCost: 24,
   tourCooldownWeeks: 4,
   tourPopularityGain: 18,
   collabCostBothSigned: 120_000,
   collabCostWithGuest: 220_000,
   collabEnergyCost: 10,
+  collabCooldownWeeks: 6,
   collabPopularityGain: 8,
   collabLoyaltyGain: 6,
   collabDrawGain: 3,
@@ -19,6 +21,13 @@ export const ARTIST_ECOSYSTEM_CONFIG = {
   scoutEnergyCost: 10,
   scoutWeeksAdvance: 4,
   scoutGrowthGain: 8,
+  minEnergyToBook: 30,
+  secondWeeklyShowMinEnergy: 55,
+  showArtistEnergyCost: 28,
+  secondShowExtraEnergyCost: 10,
+  weeklyIdleEnergyRecovery: 26,
+  weeklySingleShowEnergyRecovery: 10,
+  maxArtistWeeklyShows: 2,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -64,8 +73,16 @@ export function hydrateArtistEcosystem(artist: Artist): Artist {
     88,
   );
 
+  const contractWeeksLeft =
+    artist.rosterOwnerId !== null
+      ? typeof artist.contractWeeksLeft === 'number' && artist.contractWeeksLeft > 0
+        ? Math.round(artist.contractWeeksLeft)
+        : ARTIST_ECOSYSTEM_CONFIG.defaultContractWeeks
+      : undefined;
+
   return {
     ...artist,
+    contractWeeksLeft,
     popularityByCity: mergedPop,
     fanLoyalty: typeof artist.fanLoyalty === 'number' ? clamp(artist.fanLoyalty, 0, 100) : defaultLoyalty,
     growthPotential:
@@ -73,6 +90,8 @@ export function hydrateArtistEcosystem(artist: Artist): Artist {
         ? clamp(artist.growthPotential, 0, 100)
         : defaultGrowth,
     showsPlayed: typeof artist.showsPlayed === 'number' ? Math.max(0, artist.showsPlayed) : 0,
+    energy: typeof artist.energy === 'number' ? clamp(artist.energy, 0, 100) : 100,
+    recentShows: Array.isArray(artist.recentShows) ? artist.recentShows.slice(-8) : [],
   };
 }
 
@@ -93,6 +112,76 @@ export function getTerritorialMultiplier(artist: Artist, cityId: CityId): number
   const pop = getArtistCityPopularity(artist, cityId);
   const raw = 0.86 + (pop / 100) * 0.28;
   return Number(clamp(raw, 0.86, 1.14).toFixed(3));
+}
+
+/**
+ * Context-aware commercial cannibalization multiplier for recent shows by the same artist.
+ * Accounts for same-week vs 1-3 weeks prior, same venue vs same city, sellout relief
+ * ("segunda función por entradas agotadas"), fan loyalty, and emerging momentum.
+ */
+export function computeRepeatShowMultiplier(
+  artist: Artist,
+  cityId: CityId,
+  venueId: string,
+  week: number,
+  priorShows?: ArtistRecentShow[],
+): number {
+  const shows = priorShows ?? artist.recentShows ?? [];
+  if (shows.length === 0) return 1;
+
+  const loyalty = clamp(artist.fanLoyalty ?? 50, 0, 100);
+  let mult = 1;
+
+  for (const s of shows) {
+    const delta = week - s.week;
+    if (delta < 0 || delta > 3) continue;
+
+    const sameVenue = s.venueId === venueId;
+    const sameCity = s.cityId === cityId;
+    if (!sameVenue && !sameCity) continue;
+
+    const soldOut = s.isForecast
+      ? Boolean(s.soldOut)
+      : s.soldOut || (s.capacity > 0 && s.attendance >= s.capacity * 0.95);
+    let penalty = 0;
+
+    if (delta === 0) {
+      if (sameVenue) {
+        penalty = 0.46 - (soldOut ? 0.14 : 0) - (loyalty / 100) * 0.06;
+      } else {
+        penalty = 0.3 - (soldOut ? 0.08 : 0) - (loyalty / 100) * 0.05;
+      }
+      penalty = clamp(penalty, 0.16, 0.55);
+    } else {
+      const sameVenueTable = [0, 0.24, 0.15, 0.08];
+      const sameCityTable = [0, 0.12, 0.07, 0.04];
+      const base = sameVenue ? (sameVenueTable[delta] ?? 0) : (sameCityTable[delta] ?? 0);
+      const loyaltySoftener = (loyalty / 100) * 0.2 + (artist.stage === 'emergente' ? 0.1 : 0);
+      const selloutRelief = soldOut ? 0.05 : 0;
+      penalty = Math.max(0, base * (1 - Math.min(0.3, loyaltySoftener)) - selloutRelief);
+    }
+
+    mult *= 1 - penalty;
+  }
+
+  return Number(clamp(mult, 0.35, 1.0).toFixed(3));
+}
+
+export function recordArtistRecentShow(
+  artist: Artist,
+  entry: ArtistRecentShow,
+): void {
+  const prev = Array.isArray(artist.recentShows) ? artist.recentShows : [];
+  artist.recentShows = [...prev, entry].slice(-8);
+}
+
+export function syncArtistCachetWithDraw(artist: Artist): void {
+  const marketFloor = Math.round(
+    75_000 + Math.pow(Math.max(0, artist.drawPower - 25) / 20, 2.35) * 105_000,
+  );
+  if (marketFloor > artist.cachet) {
+    artist.cachet = marketFloor;
+  }
 }
 
 export function recordArtistShowImpact(
@@ -128,6 +217,7 @@ export function recordArtistShowImpact(
     artist.showsPlayed % 3 === 0
   ) {
     artist.drawPower = clamp(artist.drawPower + 1, 25, 98);
+    syncArtistCachetWithDraw(artist);
   }
 }
 

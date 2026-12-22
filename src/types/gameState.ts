@@ -29,6 +29,7 @@ export interface WeeklyHeadline {
 
 export type PromotionTier = 'none' | 'callejera' | 'redes' | 'pauta_fuerte';
 export type PresaleStrategy = 'none' | 'anticipada' | 'agresiva';
+export type ShowDay = 'jueves' | 'viernes' | 'sabado';
 
 export interface ShowFunnelBreakdown {
   potentialMarket: number;
@@ -46,10 +47,13 @@ export interface ShowFunnelBreakdown {
   trendBonusApplied: boolean;
   territorialPopularity?: number;
   territorialMult?: number;
+  repeatMultiplier?: number;
+  dayMultiplier?: number;
 }
 
 export interface ShowReport {
   week: number;
+  day?: ShowDay;
   venueId: string;
   venueName: string;
   cityId: CityId;
@@ -74,6 +78,8 @@ export interface ShowReport {
   doorTickets?: number;
   lostToCapacity?: number;
   rivalPressurePct?: number;
+  repeatPenaltyPct?: number;
+  artistFatiguePct?: number;
   upfrontCost: number;
   netProfit: number;
   venueHeatDelta: number;
@@ -241,6 +247,7 @@ export interface GameState {
 export interface ShowBookingDecision {
   venueId: string;
   artistId: string;
+  day?: ShowDay;
   ticketPriceFactor?: number;
   promotionTier?: PromotionTier;
   presaleStrategy?: PresaleStrategy;
@@ -259,6 +266,7 @@ export interface WeeklyDecisions {
   purchaseVenueId?: string | null;
   purchaseLotId?: string | null;
   investPermitLotId?: string | null;
+  maintainVenueId?: string | null;
   payDebtAmount?: number;
   takeLoanAmount?: number;
   enrollStudyId?: string | null;

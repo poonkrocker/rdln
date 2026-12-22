@@ -1,5 +1,6 @@
 import type { GameState, ShowBookingDecision, WeeklyDecisions } from '../types';
 import { isArtistUnlocked } from './artistUnlocks';
+import { getCityById } from './dataLoader';
 import {
   CONCESSION_CONFIG,
   STUDY_CATALOG,
@@ -9,9 +10,15 @@ import {
   getMaxWeeklyShows,
 } from './economyConfig';
 import { createInitialGameState } from './initialState';
-import { computeNetWorth } from './progression';
+import { computeNetWorth, getDominantSpecialization } from './progression';
 import { triggerArrest } from './riskResolver';
-import { canBookShow } from './showResolver';
+import {
+  buildProjectedArtistShows,
+  canBookShow,
+  computeRivalPressurePct,
+  estimateShowRange,
+  pickNextFreeShowDay,
+} from './showResolver';
 import { resolveEventChoice, resolveWeek } from './weeklyResolver';
 
 export type BotProfile =
@@ -165,19 +172,135 @@ function pickBotDecisions(profile: BotProfile, state: GameState): WeeklyDecision
   }
 
   if (profile === 'exploit_shows') {
-    if (!isTired) decisions.extraGigId = 'gig_legal_carga_sonido';
-    const biggestVenue = [...state.venues]
-      .filter((v) => v.cityId === state.activeCityId && v.status !== 'closed')
-      .sort((a, b) => b.capacity - a.capacity)[0];
-    const biggestArtist = [...state.artists]
-      .filter((a) => isArtistUnlocked(a) && a.stage !== 'retirado')
-      .sort((a, b) => b.drawPower - a.drawPower)[0];
-    if (biggestVenue && biggestArtist) {
-      decisions.showBooking = {
-        venueId: biggestVenue.id,
-        artistId: biggestArtist.id,
-        ticketPriceFactor: 1.2,
-      };
+    const city = getCityById(state.activeCityId);
+    const maxSlots = getMaxWeeklyShows(state.escalafon, state.studiesCompleted);
+    const domSpec = getDominantSpecialization(state);
+    const activeSpecPerk = domSpec.active ? domSpec.key : null;
+    const secondarySpecPerk = domSpec.secondaryActive ? domSpec.secondaryKey : null;
+    let committedCash = 0;
+
+    if (
+      state.barConcessions < getMaxBarConcessions(state.escalafon) &&
+      state.whiteCash >= CONCESSION_CONFIG.acquisitionCost + 1_200_000
+    ) {
+      decisions.buyBarConcession = true;
+      committedCash += CONCESSION_CONFIG.acquisitionCost;
+    }
+
+    const wornOwned = state.ownedVenueIds
+      .map((id) => state.venues.find((v) => v.id === id))
+      .find((v) => v && v.condition < 65);
+    if (wornOwned && state.whiteCash - committedCash >= 600_000) {
+      decisions.maintainVenueId = wornOwned.id;
+      committedCash += 140_000;
+    }
+
+    const ownedCap = Math.min(2, Math.max(1, Math.floor(state.escalafon / 3)));
+    if (state.ownedVenueIds.length < ownedCap) {
+      const buyableVenue = [...state.venues]
+        .filter((v) => {
+          if (v.cityId !== state.activeCityId || state.ownedVenueIds.includes(v.id)) return false;
+          const ow = state.owners.find((o) => o.id === v.ownerId);
+          const minEsc = ow && ow.playerTrust >= 65
+            ? Math.max(1, ({ micro: 1, small: 3, medium: 5, large: 7 }[v.tier] ?? 1) - 1)
+            : ({ micro: 1, small: 3, medium: 5, large: 7 }[v.tier] ?? 1);
+          return state.escalafon >= minEsc;
+        })
+        .sort((a, b) => b.capacity - a.capacity)
+        .find((v) => state.whiteCash - committedCash >= v.salePrice + 2_000_000);
+      if (buyableVenue) {
+        decisions.purchaseVenueId = buyableVenue.id;
+        committedCash += buyableVenue.salePrice;
+      }
+    }
+
+    if (city && !isTired) {
+      const tierMinEsc: Record<string, number> = { micro: 1, small: 3, medium: 5, large: 7 };
+      const venues = state.venues.filter((v) => {
+        if (v.cityId !== state.activeCityId || v.status === 'closed') return false;
+        if (state.ownedVenueIds.includes(v.id)) return true;
+        const owner = state.owners.find((o) => o.id === v.ownerId);
+        const baseMin = tierMinEsc[v.tier] ?? 1;
+        const minEsc = owner && owner.playerTrust >= 65 ? Math.max(1, baseMin - 1) : baseMin;
+        return state.escalafon >= minEsc;
+      });
+      const artists = state.artists
+        .filter((a) => isArtistUnlocked(a) && a.stage !== 'retirado' && (a.energy ?? 100) >= 30)
+        .sort(
+          (a, b) =>
+            (b.homeCityId === state.activeCityId ? 10 : 0) +
+            b.drawPower -
+            ((a.homeCityId === state.activeCityId ? 10 : 0) + a.drawPower),
+        )
+        .slice(0, 8);
+      const bookings: ShowBookingDecision[] = [];
+      let energyLeft = state.energy;
+
+      while (bookings.length < maxSlots && energyLeft >= 30) {
+        const day = pickNextFreeShowDay(bookings);
+        let bestBooking: ShowBookingDecision | null = null;
+        let bestProfit = 50_000;
+
+        for (const v of venues) {
+          const isOwned = state.ownedVenueIds.includes(v.id);
+          const owner = !isOwned ? state.owners.find((o) => o.id === v.ownerId) : undefined;
+          for (const a of artists) {
+            const check = canBookShow(state, v, a, {
+              day,
+              existingBookings: bookings,
+              committedCash,
+              activeSpecPerk,
+              secondarySpecPerk,
+            });
+            if (!check.ok) continue;
+            const rosterOwner =
+              a.rosterOwnerId && a.rosterOwnerId !== 'player'
+                ? state.owners.find((o) => o.id === a.rosterOwnerId)
+                : undefined;
+            const priorArtistShows = buildProjectedArtistShows(state, a, bookings, {
+              activeSpecPerk,
+              secondarySpecPerk,
+              sameCityShowsThisWeek: bookings.length + 1,
+            });
+            const est = estimateShowRange({
+              rngSeed: state.rngSeed,
+              week: state.week,
+              season: state.season,
+              city,
+              venue: v,
+              artist: a,
+              playerHype: state.hype,
+              playerReputation: state.reputacion,
+              isOwnedByPlayer: isOwned,
+              isSignedArtist: state.signedArtistIds.includes(a.id),
+              ownerTrust: owner?.playerTrust ?? 0,
+              studiesCompleted: state.studiesCompleted,
+              cityPulse: state.cityPulse[city.id] ?? null,
+              rivalPressurePct: computeRivalPressurePct(state, city.id, a.primaryGenre),
+              sameCityShowsThisWeek: bookings.length + 1,
+              activeSpecPerk,
+              secondarySpecPerk,
+              day,
+              priorArtistShows,
+              externalAgencyFee: Boolean(rosterOwner && !rosterOwner.relationshipMemory?.allianceActive),
+            });
+            if (est.scenarios.probable.netProfit > bestProfit) {
+              bestProfit = est.scenarios.probable.netProfit;
+              bestBooking = { venueId: v.id, artistId: a.id, day };
+            }
+          }
+        }
+        if (!bestBooking) break;
+        bookings.push(bestBooking);
+        energyLeft -= 30;
+      }
+
+      if (bookings.length > 0) {
+        decisions.showBookings = bookings;
+        decisions.workBaseShift = bookings.length < 2;
+      } else {
+        decisions.extraGigId = 'gig_legal_carga_sonido';
+      }
     }
   }
 

@@ -93,10 +93,13 @@ export function applyForfeiture(
     }
   }
 
-  // Step 3: Contest primary venue if player cannot cover base bail
+  // Step 3: Contest primary venue if player cannot cover base bail (accountant protects clean cash margin)
+  const effectiveBailThreshold = state.hasAccountant
+    ? Math.round(cfg.bailBaseCost * cfg.accountantCleanMoneyFactor)
+    : cfg.bailBaseCost;
   if (
     state.primaryVenueId &&
-    state.whiteCash < cfg.bailBaseCost &&
+    state.whiteCash < effectiveBailThreshold &&
     !protectedByFrontman
   ) {
     const primary = state.venues.find((v) => v.id === state.primaryVenueId);

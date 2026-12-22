@@ -8,9 +8,13 @@ import {
   NPC_ALLIANCE_CONFIG,
   PRESALE_STRATEGIES,
   PROMOTION_TIERS,
+  SHOW_DAY_DEMAND_MULT,
+  SHOW_DAY_LABELS,
+  SHOW_DAY_ORDER,
   SHOW_MIN_ESCALAFON_BY_TIER,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
+  buildProjectedArtistShows,
   canBookShow,
   canEnrollStudy,
   computeLaunderNet,
@@ -32,11 +36,12 @@ import {
   getTourCost,
   isArtistUnlocked,
   isArtistVisibleToPlayer,
+  pickNextFreeShowDay,
   runAllBotSimulations,
   type BotProfileSummary,
 } from '../engine';
 import type { StagedDecisions } from '../store/useGameStore';
-import type { GameState, PresaleStrategy, PromotionTier, StudyTrack } from '../types';
+import type { GameState, PresaleStrategy, PromotionTier, ShowDay, StudyTrack } from '../types';
 import {
   archetypeLabel,
   formatARS,
@@ -121,9 +126,17 @@ export function Win95MainWindow({
       staged.buyBarConcession ||
       staged.purchaseVenueId ||
       staged.purchaseLotId ||
+      staged.investPermitLotId ||
+      staged.maintainVenueId ||
       staged.signArtistId ||
       staged.unlockSponsorId ||
-      staged.inviteOwnerId,
+      staged.inviteOwnerId ||
+      staged.sabotageOwnerId ||
+      staged.mendRelationOwnerId ||
+      staged.allyOwnerId ||
+      staged.tourArtistId ||
+      staged.collabArtistIds ||
+      staged.scoutArtist,
   );
   const goalSaveEnergy = energyAvailable >= 2 || staged.restThisWeek;
 
@@ -165,10 +178,47 @@ export function Win95MainWindow({
       onClear: () => onUpdateStaged({ inviteOwnerId: null }),
     });
   }
+  if (staged.mendRelationOwnerId) {
+    queuedChips.push({
+      label: 'Tregua',
+      onClear: () => onUpdateStaged({ mendRelationOwnerId: null }),
+    });
+  }
+  if (staged.sabotageOwnerId) {
+    queuedChips.push({
+      label: 'Apretar rival',
+      onClear: () => onUpdateStaged({ sabotageOwnerId: null }),
+    });
+  }
+  if (staged.allyOwnerId) {
+    queuedChips.push({
+      label: 'Alianza',
+      onClear: () => onUpdateStaged({ allyOwnerId: null }),
+    });
+  }
   if (staged.signArtistId) {
     queuedChips.push({
       label: 'Firmar artista',
       onClear: () => onUpdateStaged({ signArtistId: null }),
+    });
+  }
+  if (staged.tourArtistId && staged.tourTargetCityId) {
+    const tc = getCityById(staged.tourTargetCityId);
+    queuedChips.push({
+      label: `Gira: ${tc?.nombre ?? staged.tourTargetCityId}`,
+      onClear: () => onUpdateStaged({ tourArtistId: null, tourTargetCityId: null }),
+    });
+  }
+  if (staged.collabArtistIds) {
+    queuedChips.push({
+      label: 'Colaboración',
+      onClear: () => onUpdateStaged({ collabArtistIds: null }),
+    });
+  }
+  if (staged.scoutArtist) {
+    queuedChips.push({
+      label: 'Scouting',
+      onClear: () => onUpdateStaged({ scoutArtist: false }),
     });
   }
   if (staged.unlockSponsorId) {
@@ -187,6 +237,18 @@ export function Win95MainWindow({
     queuedChips.push({
       label: 'Comprar local/lote',
       onClear: () => onUpdateStaged({ purchaseVenueId: null, purchaseLotId: null }),
+    });
+  }
+  if (staged.investPermitLotId) {
+    queuedChips.push({
+      label: 'Habilitar local',
+      onClear: () => onUpdateStaged({ investPermitLotId: null }),
+    });
+  }
+  if (staged.maintainVenueId) {
+    queuedChips.push({
+      label: 'Mantener local',
+      onClear: () => onUpdateStaged({ maintainVenueId: null }),
     });
   }
   if (staged.travelToCityId) {
@@ -251,8 +313,12 @@ export function Win95MainWindow({
                     staged.inviteOwnerId ||
                       staged.mendRelationOwnerId ||
                       staged.sabotageOwnerId ||
+                      staged.allyOwnerId ||
                       staged.unlockSponsorId ||
                       staged.signArtistId ||
+                      staged.tourArtistId ||
+                      staged.collabArtistIds ||
+                      staged.scoutArtist ||
                       staged.travelToCityId ||
                       staged.toggleLawyer ||
                       staged.toggleAccountant,
@@ -284,6 +350,7 @@ export function Win95MainWindow({
                       staged.purchaseVenueId ||
                       staged.purchaseLotId ||
                       staged.investPermitLotId ||
+                      staged.maintainVenueId ||
                       staged.launderAmount ||
                       staged.takeLoanAmount ||
                       staged.payDebtAmount,
@@ -358,6 +425,7 @@ export function Win95MainWindow({
             game={game}
             staged={staged}
             cityName={activeCity?.nombre ?? game.activeCityId}
+            energyAvailable={energyAvailable}
             onUpdateStaged={onUpdateStaged}
             onDone={() => onChangeView('home')}
           />
@@ -896,35 +964,91 @@ function ContactosView({
           {staged.scoutArtist ? 'Scouting ✓' : `Scouting ${formatARS(ARTIST_ECOSYSTEM_CONFIG.scoutCost)} · 1⚡`}
         </button>
       </div>
-      {myRoster.length > 0 && (
-        <div className="win95-inset p-2 space-y-1.5 bg-[#dcfce7]">
-          {myRoster.map((a) => {
-            const localPop = getArtistCityPopularity(a, game.activeCityId);
-            const otherCity = cities.find((c) => c.id !== game.activeCityId) ?? cities[0];
-            const onTourCooldown =
-              typeof a.lastTourWeek === 'number' &&
-              game.week - a.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
-            const tourCost = getTourCost(a);
-            const tourQueued = staged.tourArtistId === a.id;
-            return (
-              <div key={a.id} className="space-y-0.5 border-b border-dashed border-[#86efac] last:border-b-0 pb-1 last:pb-0">
-                <div className="flex justify-between text-[10px] font-bold">
-                  <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
-                  <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
-                </div>
-                <div className="flex justify-between items-center text-[9px] text-[#14532d] font-mono-num gap-1">
-                  <span>
-                    Pop. {localPop}% · Leal {a.fanLoyalty ?? 50}%
-                    {typeof a.contractWeeksLeft === 'number' ? ` · ${a.contractWeeksLeft}s` : ''}
-                  </span>
-                  {otherCity && (
+      {myRoster.length > 0 && (() => {
+        const otherCities = cities.filter((c) => c.id !== game.activeCityId);
+        const defaultTourCity = otherCities[0] ?? cities[0]!;
+        const chosenTourCityId =
+          staged.tourTargetCityId && staged.tourTargetCityId !== game.activeCityId
+            ? staged.tourTargetCityId
+            : defaultTourCity.id;
+        const primaryArtist = myRoster[0]!;
+        const partnerArtist =
+          myRoster[1] ??
+          game.artists.find(
+            (a) =>
+              a.id !== primaryArtist.id &&
+              isArtistUnlocked(a) &&
+              a.stage !== 'retirado' &&
+              a.homeCityId === game.activeCityId,
+          );
+        const collabCost = partnerArtist
+          ? getCollabCost(primaryArtist, partnerArtist, game.signedArtistIds)
+          : 0;
+        const collabOnCooldown = partnerArtist
+          ? (typeof primaryArtist.lastCollabWeek === 'number' &&
+              game.week - primaryArtist.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks) ||
+            (typeof partnerArtist.lastCollabWeek === 'number' &&
+              game.week - partnerArtist.lastCollabWeek < ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks)
+          : false;
+        const collabQueued = Boolean(
+          partnerArtist &&
+            staged.collabArtistIds?.[0] === primaryArtist.id &&
+            staged.collabArtistIds?.[1] === partnerArtist.id,
+        );
+
+        return (
+          <div className="win95-inset p-2 space-y-1.5 bg-[#dcfce7]">
+            {otherCities.length > 1 && (
+              <div className="flex items-center justify-between gap-1 text-[9px]">
+                <span className="font-bold text-[#14532d]">Destino gira:</span>
+                <select
+                  aria-label="Ciudad destino de gira"
+                  className="win95-inset px-1 py-0.5 text-[9px] font-bold bg-white"
+                  value={chosenTourCityId}
+                  onChange={(e) => {
+                    const nextCityId = e.target.value as GameState['activeCityId'];
+                    onUpdateStaged(
+                      staged.tourArtistId
+                        ? { tourTargetCityId: nextCityId }
+                        : { tourTargetCityId: nextCityId },
+                    );
+                  }}
+                >
+                  {otherCities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre} ({game.cityPulse[c.id]?.demandIndex.toFixed(2) ?? '1.00'}x)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {myRoster.map((a) => {
+              const localPop = getArtistCityPopularity(a, game.activeCityId);
+              const targetCity = cities.find((c) => c.id === chosenTourCityId) ?? defaultTourCity;
+              const onTourCooldown =
+                typeof a.lastTourWeek === 'number' &&
+                game.week - a.lastTourWeek < ARTIST_ECOSYSTEM_CONFIG.tourCooldownWeeks;
+              const tourTired = (a.energy ?? 100) < ARTIST_ECOSYSTEM_CONFIG.minEnergyToBook;
+              const tourCost = getTourCost(a);
+              const tourQueued = staged.tourArtistId === a.id;
+              return (
+                <div key={a.id} className="space-y-0.5 border-b border-dashed border-[#86efac] last:border-b-0 pb-1 last:pb-0">
+                  <div className="flex justify-between text-[10px] font-bold">
+                    <span>★ {a.name} ({genreLabel(a.primaryGenre)})</span>
+                    <span className="font-mono-num">Regalía {formatARS(Math.round(a.cachet * 0.12))}/s</span>
+                  </div>
+                  <div className="flex justify-between items-center text-[9px] text-[#14532d] font-mono-num gap-1">
+                    <span>
+                      Pop. {localPop}% · Leal {a.fanLoyalty ?? 50}% · ⚡{a.energy ?? 100}%
+                      {typeof a.contractWeeksLeft === 'number' ? ` · ${a.contractWeeksLeft}s` : ''}
+                    </span>
                     <button
                       type="button"
-                      disabled={onTourCooldown || game.whiteCash < tourCost}
+                      disabled={onTourCooldown || tourTired || game.whiteCash < tourCost}
                       onClick={() =>
                         onUpdateStaged({
                           tourArtistId: tourQueued ? null : a.id,
-                          tourTargetCityId: tourQueued ? null : otherCity.id,
+                          tourTargetCityId: tourQueued ? null : targetCity.id,
                         })
                       }
                       className={`win95-btn px-1.5 py-0.5 text-[9px] font-bold ${
@@ -933,36 +1057,38 @@ function ContactosView({
                     >
                       {onTourCooldown
                         ? 'En descanso'
-                        : tourQueued
-                          ? 'Gira ✓'
-                          : `Gira ${otherCity.nombre.slice(0, 6)} · 1⚡`}
+                        : tourTired
+                          ? 'Sin energ.'
+                          : tourQueued
+                            ? `Gira ${targetCity.nombre.slice(0, 5)} ✓`
+                            : `Gira ${targetCity.nombre.slice(0, 6)} · 1⚡`}
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-          {myRoster.length >= 2 && (
-            <button
-              type="button"
-              disabled={game.whiteCash < getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds)}
-              onClick={() => {
-                const pair: [string, string] = [myRoster[0]!.id, myRoster[1]!.id];
-                const queued =
-                  staged.collabArtistIds?.[0] === pair[0] && staged.collabArtistIds?.[1] === pair[1];
-                onUpdateStaged({ collabArtistIds: queued ? null : pair });
-              }}
-              className={`win95-btn w-full py-1 text-[9px] font-bold ${
-                staged.collabArtistIds ? 'win95-btn-active' : ''
-              }`}
-            >
-              {staged.collabArtistIds
-                ? `Colab lista ✓ (${myRoster[0]!.name} × ${myRoster[1]!.name})`
-                : `Lanzar colab: ${myRoster[0]!.name} × ${myRoster[1]!.name} (${formatARS(getCollabCost(myRoster[0]!, myRoster[1]!, game.signedArtistIds))}) · 1⚡`}
-            </button>
-          )}
-        </div>
-      )}
+              );
+            })}
+            {partnerArtist && (
+              <button
+                type="button"
+                disabled={collabOnCooldown || game.whiteCash < collabCost}
+                onClick={() => {
+                  const pair: [string, string] = [primaryArtist.id, partnerArtist.id];
+                  onUpdateStaged({ collabArtistIds: collabQueued ? null : pair });
+                }}
+                className={`win95-btn w-full py-1 text-[9px] font-bold ${
+                  collabQueued ? 'win95-btn-active' : ''
+                }`}
+              >
+                {collabOnCooldown
+                  ? `Colab en cooldown (${ARTIST_ECOSYSTEM_CONFIG.collabCooldownWeeks} sem.)`
+                  : collabQueued
+                    ? `Colab lista ✓ (${primaryArtist.name} × ${partnerArtist.name})`
+                    : `Lanzar colab: ${primaryArtist.name} × ${partnerArtist.name} (${formatARS(collabCost)}) · 1⚡`}
+              </button>
+            )}
+          </div>
+        );
+      })()}
       {freeAgents.map((a) => {
         const signCost = getArtistSigningCost(a, game.studiesCompleted);
         const queued = staged.signArtistId === a.id;
@@ -1046,12 +1172,14 @@ function FechaView({
   game,
   staged,
   cityName,
+  energyAvailable,
   onUpdateStaged,
   onDone,
 }: {
   game: GameState;
   staged: StagedDecisions;
   cityName: string;
+  energyAvailable: number;
   onUpdateStaged: (patch: Partial<StagedDecisions>) => void;
   onDone: () => void;
 }) {
@@ -1074,6 +1202,7 @@ function FechaView({
 
   const [draftVenueId, setDraftVenueId] = useState<string>(venues[0]?.id ?? '');
   const [draftArtistId, setDraftArtistId] = useState<string>(firstUnlockedArtist?.id ?? '');
+  const [draftDay, setDraftDay] = useState<ShowDay>(() => pickNextFreeShowDay(bookings));
   const [draftPromotion, setDraftPromotion] = useState<PromotionTier>('none');
   const [draftPresale, setDraftPresale] = useState<PresaleStrategy>('none');
   const [draftPriceFactor, setDraftPriceFactor] = useState<number>(1.0);
@@ -1084,6 +1213,16 @@ function FechaView({
   const owner =
     selectedVenue && !isOwned ? game.owners.find((o) => o.id === selectedVenue.ownerId) : undefined;
   const isSignedArtist = selectedArtist ? game.signedArtistIds.includes(selectedArtist.id) : false;
+  const rosterOwner =
+    selectedArtist && selectedArtist.rosterOwnerId && selectedArtist.rosterOwnerId !== 'player'
+      ? game.owners.find((o) => o.id === selectedArtist.rosterOwnerId)
+      : undefined;
+  const externalAgencyFee = Boolean(
+    rosterOwner && !rosterOwner.relationshipMemory?.allianceActive,
+  );
+  const domSpec = getDominantSpecialization(game);
+  const activeSpecPerk = domSpec.active ? domSpec.key : null;
+  const secondarySpecPerk = domSpec.secondaryActive ? domSpec.secondaryKey : null;
   const activeSponsor = staged.sponsorId
     ? unlockedSponsors.find((s) => s.id === staged.sponsorId) ?? null
     : null;
@@ -1097,9 +1236,25 @@ function FechaView({
     selectedArtist?.primaryGenre,
   );
 
+  // Project prior shows for selected artist using probable attendance for queued bookings this week
+  const projectedPriorArtistShows = selectedArtist
+    ? buildProjectedArtistShows(game, selectedArtist, bookings, {
+        isExhausted: energyAvailable * 10 < 20,
+        activeSpecPerk,
+        secondarySpecPerk,
+        sameCityShowsThisWeek: sameCityShowsCount,
+      })
+    : undefined;
+
   const bookCheck =
     selectedVenue && selectedArtist
-      ? canBookShow(game, selectedVenue, selectedArtist, { promotionTier: draftPromotion })
+      ? canBookShow(game, selectedVenue, selectedArtist, {
+          promotionTier: draftPromotion,
+          day: draftDay,
+          existingBookings: bookings,
+          activeSpecPerk,
+          secondarySpecPerk,
+        })
       : null;
 
   const forecast =
@@ -1119,11 +1274,17 @@ function FechaView({
           ownerTrust: owner?.playerTrust ?? 0,
           studiesCompleted: game.studiesCompleted,
           sponsor: bookings.length === 0 ? activeSponsor : null,
+          isExhausted: energyAvailable * 10 < 20,
           promotionTier: draftPromotion,
           presaleStrategy: draftPresale,
           cityPulse: game.cityPulse[city.id] ?? null,
           rivalPressurePct,
           sameCityShowsThisWeek: sameCityShowsCount,
+          activeSpecPerk,
+          secondarySpecPerk,
+          day: draftDay,
+          priorArtistShows: projectedPriorArtistShows,
+          externalAgencyFee,
         })
       : null;
 
@@ -1134,12 +1295,14 @@ function FechaView({
       {
         venueId: selectedVenue.id,
         artistId: selectedArtist.id,
+        day: draftDay,
         ticketPriceFactor: draftPriceFactor,
         promotionTier: draftPromotion,
         presaleStrategy: draftPresale,
       },
     ];
     onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
+    setDraftDay(pickNextFreeShowDay(next));
     if (next.length >= maxShows) onDone();
   };
 
@@ -1161,6 +1324,7 @@ function FechaView({
             const v = game.venues.find((x) => x.id === b.venueId);
             const a = game.artists.find((x) => x.id === b.artistId);
             const tags: string[] = [];
+            if (b.day) tags.push(SHOW_DAY_LABELS[b.day]);
             if (b.promotionTier && b.promotionTier !== 'none') {
               tags.push(PROMOTION_TIERS[b.promotionTier]?.label ?? b.promotionTier);
             }
@@ -1171,7 +1335,7 @@ function FechaView({
               tags.push(`${Math.round(b.ticketPriceFactor * 100)}%`);
             }
             return (
-              <div key={`${b.venueId}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
+              <div key={`${b.venueId}-${b.day ?? i}-${i}`} className="win95-inset px-2 py-1 bg-[#dcfce7] flex justify-between items-center text-[10px]">
                 <span className="font-bold truncate">
                   #{i + 1} {a?.name ?? b.artistId} @ {v?.name ?? b.venueId}
                   {tags.length > 0 ? ` (${tags.join(' · ')})` : ''}
@@ -1236,15 +1400,42 @@ function FechaView({
                 const signed = game.signedArtistIds.includes(a.id);
                 const unlocked = isArtistUnlocked(a);
                 const lockHint = !unlocked ? ` · [Bloq: ${formatArtistUnlockHint(a, game.owners)}]` : '';
+                const energyTag = unlocked ? ` · ⚡${a.energy ?? 100}%` : '';
                 return (
                   <option key={a.id} value={a.id}>
                     {signed ? '★ ' : ''}
                     {!unlocked ? '🔒 ' : ''}
-                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)}){lockHint}
+                    {a.name} · {genreLabel(a.primaryGenre)} ({formatARS(a.cachet)}){energyTag}
+                    {lockHint}
                   </option>
                 );
               })}
             </select>
+          </div>
+
+          <div>
+            <span className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+              3. Día de la fecha
+            </span>
+            <div className="grid grid-cols-3 gap-1">
+              {SHOW_DAY_ORDER.map((day) => {
+                const multPct = Math.round((SHOW_DAY_DEMAND_MULT[day] - 1) * 100);
+                const tag = multPct === 0 ? '' : multPct > 0 ? ` (+${multPct}%)` : ` (${multPct}%)`;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => setDraftDay(day)}
+                    className={`win95-btn py-1 text-[10px] font-bold ${
+                      draftDay === day ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {SHOW_DAY_LABELS[day]}
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -1331,7 +1522,12 @@ function FechaView({
             <div className="win95-inset p-2 space-y-1.5">
               <div className="flex justify-between font-bold text-[11px]">
                 <span>Inversión previa</span>
-                <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
+                <span className="font-mono-num text-[#111624]">
+                  {formatARS(forecast.upfrontCost)}
+                  {(bookCheck?.priorCommittedCost ?? 0) > 0
+                    ? ` (acum. ${formatARS((bookCheck?.priorCommittedCost ?? 0) + forecast.upfrontCost)})`
+                    : ''}
+                </span>
               </div>
               <div className="grid grid-cols-3 gap-1 text-center font-mono-num text-[9px]">
                 <div className="bg-[#f1f5f9] border border-[#94a3b8] px-1 py-0.5">
@@ -1361,6 +1557,8 @@ function FechaView({
                 {forecast.trendBonusApplied ? ' (tendencia +10%)' : ''} · Pop. local{' '}
                 {forecast.territorialPopularity}% · Alcance {Math.round(forecast.reachRate * 100)}% · Rival -
                 {forecast.rivalPressurePct}% · Afinidad {Math.round(forecast.genreAffinity * 100)}%
+                {forecast.repeatPenaltyPct > 0 ? ` · Desgaste rep. -${forecast.repeatPenaltyPct}%` : ''}
+                {forecast.artistFatiguePct > 0 ? ` · Fatiga art. -${forecast.artistFatiguePct}%` : ''}
                 {forecast.rentDiscountPct > 0 ? ` · Alq -${forecast.rentDiscountPct}%` : ''}
                 {forecast.cachetDiscountPct > 0 ? ` · Caché -${forecast.cachetDiscountPct}%` : ''}
               </div>
@@ -1508,62 +1706,122 @@ function BarraView({
       <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">
         Locales y lotes en tu plaza
       </div>
-      {lots.map((lot) => (
-        <div key={lot.id} className="win95-inset p-2 flex justify-between items-center gap-2">
-          <div className="min-w-0">
-            <div className="font-bold truncate">Lote: {lot.name}</div>
-            <div className="text-[10px] text-[#424d66]">
-              {lot.neighborhood} · {lot.capacity}p · {formatARS(lot.salePrice)}
+      {lots.map((lot) => {
+        const minLotEsc = Math.max(1, SHOW_MIN_ESCALAFON_BY_TIER[lot.tier] - 1);
+        const escLocked = game.escalafon < minLotEsc;
+        return (
+          <div key={lot.id} className="win95-inset p-2 flex justify-between items-center gap-2">
+            <div className="min-w-0">
+              <div className="font-bold truncate">Lote: {lot.name}</div>
+              <div className="text-[10px] text-[#424d66]">
+                {lot.neighborhood} · {lot.capacity}p · {formatARS(lot.salePrice)}
+              </div>
             </div>
+            <button
+              type="button"
+              disabled={escLocked || game.whiteCash < lot.salePrice}
+              onClick={() =>
+                onUpdateStaged({
+                  purchaseLotId: staged.purchaseLotId === lot.id ? null : lot.id,
+                  purchaseVenueId: null,
+                })
+              }
+              className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                staged.purchaseLotId === lot.id ? 'win95-btn-active' : ''
+              }`}
+            >
+              {escLocked
+                ? `Req. Esc.${minLotEsc}`
+                : staged.purchaseLotId === lot.id
+                  ? 'Elegido ✓'
+                  : 'Comprar'}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={game.whiteCash < lot.salePrice}
-            onClick={() =>
-              onUpdateStaged({
-                purchaseLotId: staged.purchaseLotId === lot.id ? null : lot.id,
-                purchaseVenueId: null,
-              })
-            }
-            className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
-              staged.purchaseLotId === lot.id ? 'win95-btn-active' : ''
-            }`}
-          >
-            {staged.purchaseLotId === lot.id ? 'Elegido ✓' : 'Comprar'}
-          </button>
-        </div>
-      ))}
+        );
+      })}
 
       {venues.map((v) => {
         const owned = game.ownedVenueIds.includes(v.id);
+        const owner = !owned ? game.owners.find((o) => o.id === v.ownerId) : undefined;
+        const baseMinEsc = SHOW_MIN_ESCALAFON_BY_TIER[v.tier];
+        const minEsc = owner && owner.playerTrust >= 65 ? Math.max(1, baseMinEsc - 1) : baseMinEsc;
+        const escLocked = !owned && game.escalafon < minEsc;
+        const maintainQueued = staged.maintainVenueId === v.id;
+        const permitQueued = staged.investPermitLotId === v.id;
         return (
-          <div key={v.id} className="win95-inset p-2 flex justify-between items-center gap-2">
-            <div className="min-w-0">
-              <div className="font-bold truncate">
-                {owned ? '★ ' : ''}
-                {v.name}
+          <div key={v.id} className="win95-inset p-2 flex flex-col gap-1.5">
+            <div className="flex justify-between items-center gap-2">
+              <div className="min-w-0">
+                <div className="font-bold truncate">
+                  {owned ? '★ ' : ''}
+                  {v.name}
+                </div>
+                <div className="text-[10px] text-[#424d66]">
+                  {v.neighborhood} · {venueStatusLabel(v.status)} · {permitLabel(v.permitStatus)}
+                  {owned ? ` · Cond. ${v.condition}%` : ` · ${formatARS(v.salePrice)}`}
+                </div>
               </div>
-              <div className="text-[10px] text-[#424d66]">
-                {v.neighborhood} · {venueStatusLabel(v.status)} · {permitLabel(v.permitStatus)} ·{' '}
-                {formatARS(v.salePrice)}
-              </div>
+              {!owned && (
+                <button
+                  type="button"
+                  disabled={escLocked || game.whiteCash < v.salePrice}
+                  onClick={() =>
+                    onUpdateStaged({
+                      purchaseVenueId: staged.purchaseVenueId === v.id ? null : v.id,
+                      purchaseLotId: null,
+                    })
+                  }
+                  className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
+                    staged.purchaseVenueId === v.id ? 'win95-btn-active' : ''
+                  }`}
+                >
+                  {escLocked
+                    ? `Req. Esc.${minEsc}`
+                    : staged.purchaseVenueId === v.id
+                      ? 'Elegido ✓'
+                      : 'Comprar'}
+                </button>
+              )}
             </div>
-            {!owned && (
-              <button
-                type="button"
-                disabled={game.whiteCash < v.salePrice}
-                onClick={() =>
-                  onUpdateStaged({
-                    purchaseVenueId: staged.purchaseVenueId === v.id ? null : v.id,
-                    purchaseLotId: null,
-                  })
-                }
-                className={`win95-btn px-2 py-1 text-[10px] font-bold shrink-0 ${
-                  staged.purchaseVenueId === v.id ? 'win95-btn-active' : ''
-                }`}
-              >
-                {staged.purchaseVenueId === v.id ? 'Elegido ✓' : 'Comprar'}
-              </button>
+            {owned && (v.condition < 90 || v.permitStatus !== 'approved') && (
+              <div className="flex gap-1">
+                {v.condition < 90 && (
+                  <button
+                    type="button"
+                    disabled={game.whiteCash < ECONOMY_CONFIG.venueMaintenanceCost}
+                    onClick={() =>
+                      onUpdateStaged({
+                        maintainVenueId: maintainQueued ? null : v.id,
+                      })
+                    }
+                    className={`win95-btn flex-1 py-1 text-[9px] font-bold ${
+                      maintainQueued ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {maintainQueued
+                      ? 'Mantenimiento ✓'
+                      : `Mantener (${formatARS(ECONOMY_CONFIG.venueMaintenanceCost)})`}
+                  </button>
+                )}
+                {v.permitStatus !== 'approved' && (
+                  <button
+                    type="button"
+                    disabled={game.whiteCash < ECONOMY_CONFIG.permitInvestmentCost}
+                    onClick={() =>
+                      onUpdateStaged({
+                        investPermitLotId: permitQueued ? null : v.id,
+                      })
+                    }
+                    className={`win95-btn flex-1 py-1 text-[9px] font-bold ${
+                      permitQueued ? 'win95-btn-active' : ''
+                    }`}
+                  >
+                    {permitQueued
+                      ? 'Habilitación ✓'
+                      : `Habilitar (${formatARS(ECONOMY_CONFIG.permitInvestmentCost)})`}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         );
@@ -1607,7 +1865,7 @@ function DiarioView({ game }: { game: GameState }) {
         if (game.securityLevel > 0) staff.push(`Custodia N${game.securityLevel}`);
         return (
           <>
-            <div className="win95-inset p-2 space-y-0.5 bg-[#f8fafc] text-[10px]">
+            <div className="win95-inset p-2 space-y-1 bg-[#f8fafc] text-[10px]">
               <div className="flex justify-between font-bold">
                 <span>
                   Perfil: {spec.label} ({spec.score}/100)
@@ -1617,6 +1875,25 @@ function DiarioView({ game }: { game: GameState }) {
                 </span>
               </div>
               <div className="text-[#475569]">{spec.perkSummary}</div>
+              <div className="grid grid-cols-3 gap-1 font-mono-num text-[9px] pt-0.5">
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Magnate</div>
+                  <strong>{game.specialization.magnate}</strong>
+                </div>
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Ídolo</div>
+                  <strong>{game.specialization.idolo}</strong>
+                </div>
+                <div className="bg-white border border-[#cbd5e1] px-1 py-0.5 text-center">
+                  <div className="text-[#475569]">Titiritero</div>
+                  <strong>{game.specialization.titiritero}</strong>
+                </div>
+              </div>
+              {spec.secondaryActive && spec.secondaryLabel && (
+                <div className="text-[#0369a1] font-bold">
+                  + Secundario activo: {spec.secondaryLabel} ({spec.secondaryScore}/100)
+                </div>
+              )}
               <div className="text-[#334155]">Equipo: {staff.join(' · ')}</div>
             </div>
             {activeChains.length > 0 && (

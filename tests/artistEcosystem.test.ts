@@ -82,4 +82,44 @@ describe('Phase 2 — Musical ecosystem', () => {
     const updated = state.artists.find((a) => a.id === 'art_cba_nueva_ola_alberdi')!;
     expect(updated.isUnlocked).toBe(true);
   });
+
+  it('tracks artist energy, applies fatigue below 60, blocks booking when exhausted, and cleans up retired contracts', () => {
+    let state = createInitialGameState(303, 'cordoba');
+    state.whiteCash = 2_000_000;
+    const artist = state.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    const venue = state.venues.find((v) => v.id === 'cba_bar_esquina_alberdi')!;
+
+    // Fresh signed artist (exclusive to player so NPCs cannot book them next week):
+    // starts at 100 energy, loses 28 on show, recovers 10 end of week => 82
+    artist.rosterOwnerId = 'player';
+    artist.contractWeeksLeft = 12;
+    state.signedArtistIds.push(artist.id);
+    expect(artist.energy).toBe(100);
+    state = resolveWeek(state, {
+      workBaseShift: false,
+      showBooking: { venueId: venue.id, artistId: artist.id, day: 'viernes' },
+    });
+    const afterOneShow = state.artists.find((a) => a.id === artist.id)!;
+    expect(afterOneShow.energy).toBe(82);
+
+    // Exhausted artist (< 30 energy) is blocked from booking
+    afterOneShow.energy = 20;
+    const blocked = resolveWeek(state, {
+      workBaseShift: false,
+      showBooking: { venueId: venue.id, artistId: artist.id, day: 'viernes' },
+    });
+    expect(blocked.lastWeekShowReports.length).toBe(0);
+    expect(blocked.weeklyDigest.some((h) => h.text.includes('agotado'))).toBe(true);
+
+    // Retired artist clears rosterOwnerId & signedArtistIds during worldEngine tick
+    const retiredState = createInitialGameState(404, 'cordoba');
+    const rArtist = retiredState.artists.find((a) => a.id === 'art_cba_los_de_la_cuadra')!;
+    rArtist.rosterOwnerId = 'player';
+    rArtist.contractWeeksLeft = 10;
+    rArtist.stage = 'retirado';
+    retiredState.signedArtistIds.push(rArtist.id);
+    const cleaned = resolveWeek(retiredState, { workBaseShift: false });
+    expect(cleaned.signedArtistIds).not.toContain(rArtist.id);
+    expect(cleaned.artists.find((a) => a.id === rArtist.id)?.rosterOwnerId).toBeNull();
+  });
 });

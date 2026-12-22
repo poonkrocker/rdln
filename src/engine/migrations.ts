@@ -73,9 +73,12 @@ export function migrateGameState(input: unknown): GameState {
       }
       return artist;
     });
-  const mergedArtists = [...existingArtists, ...backfilledArtists].map((a) =>
-    hydrateArtistEcosystem(a),
-  );
+  const signedSet = new Set(Array.isArray(raw.signedArtistIds) ? raw.signedArtistIds : []);
+  const mergedArtists = [...existingArtists, ...backfilledArtists].map((a) => {
+    const normalized =
+      signedSet.has(a.id) && !a.rosterOwnerId ? { ...a, rosterOwnerId: 'player' } : a;
+    return hydrateArtistEcosystem(normalized);
+  });
 
   const defaultPulse = buildInitialCityPulse();
   const mergedPulse = { ...defaultPulse, ...(raw.cityPulse ?? {}) };
