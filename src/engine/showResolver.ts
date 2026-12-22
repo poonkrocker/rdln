@@ -1,9 +1,23 @@
-import type { Artist, CityConfig, GameState, Season, ShowReport, Sponsor, Venue } from '../types';
+import type {
+  Artist,
+  CityConfig,
+  CityPulseState,
+  GameState,
+  PresaleStrategy,
+  PromotionTier,
+  Season,
+  ShowFunnelBreakdown,
+  ShowReport,
+  Sponsor,
+  Venue,
+} from '../types';
 import { checkArtistUnlockRequirements, isArtistUnlocked } from './artistUnlocks';
 import { getCityById } from './dataLoader';
 import {
   ARTIST_STAGE_MODIFIERS,
   ECONOMY_CONFIG,
+  PRESALE_STRATEGIES,
+  PROMOTION_TIERS,
   SHOW_MIN_ESCALAFON_BY_TIER,
   rollLuckFactor,
 } from './economyConfig';
@@ -25,6 +39,11 @@ export interface ResolveShowInput {
   studiesCompleted?: string[];
   sponsor?: Sponsor | null;
   isExhausted?: boolean;
+  promotionTier?: PromotionTier;
+  presaleStrategy?: PresaleStrategy;
+  cityPulse?: CityPulseState | null;
+  rivalPressurePct?: number;
+  sameCityShowsThisWeek?: number;
 }
 
 export interface ShowBookabilityResult {
@@ -32,6 +51,13 @@ export interface ShowBookabilityResult {
   reason?: string;
   minEscalafon: number;
   upfrontCost: number;
+}
+
+export interface ShowScenario {
+  attendance: number;
+  netProfit: number;
+  presaleTickets: number;
+  doorTickets: number;
 }
 
 export interface ShowRangeEstimate {
@@ -44,6 +70,29 @@ export interface ShowRangeEstimate {
   capacity: number;
   rentDiscountPct: number;
   cachetDiscountPct: number;
+  promotionCost: number;
+  rivalPressurePct: number;
+  cityDemandIndex: number;
+  trendBonusApplied: boolean;
+  reachRate: number;
+  scenarios: {
+    conservative: ShowScenario;
+    probable: ShowScenario;
+    favorable: ShowScenario;
+  };
+}
+
+export function computeRivalPressurePct(
+  state: Pick<GameState, 'owners' | 'activeCityId'>,
+  cityId: string,
+  sameCityShowsThisWeek = 1,
+): number {
+  const rivals = state.owners.filter((o) => o.cityId === cityId);
+  const hostileCount = rivals.filter((o) => o.rivalHostility >= 45).length;
+  const highHeatRivals = rivals.filter((o) => o.heat < 60 && o.cash >= 300_000).length;
+  const saturation = Math.max(0, sameCityShowsThisWeek - 1) * 6;
+  const raw = hostileCount * 4 + Math.min(2, highHeatRivals) * 2 + saturation;
+  return Math.max(0, Math.min(28, raw));
 }
 
 export function computeShowCosts(
@@ -55,11 +104,13 @@ export function computeShowCosts(
     isSignedArtist?: boolean;
     ownerTrust?: number;
     studiesCompleted?: string[];
+    promotionTier?: PromotionTier;
   },
 ): {
   rentCost: number;
   securityCost: number;
   artistCachet: number;
+  promotionCost: number;
   upfrontCost: number;
   rentDiscountPct: number;
   cachetDiscountPct: number;
@@ -67,6 +118,7 @@ export function computeShowCosts(
   const stageMod = ARTIST_STAGE_MODIFIERS[artist.stage];
   const studies = options?.studiesCompleted ?? [];
   const trust = options?.ownerTrust ?? 0;
+  const promotionTier = options?.promotionTier ?? 'none';
 
   let rentMult = 1;
   if (!isOwnedByPlayer && trust >= 40) rentMult *= 0.85;
@@ -89,12 +141,14 @@ export function computeShowCosts(
     cachetMult = studies.includes('study_produccion_musical') ? 0.45 : 0.6;
   }
   const artistCachet = Math.round(artist.cachet * stageMod.cachetMult * cachetMult);
-  const upfrontCost = Math.round(rentCost + securityCost + artistCachet * 0.5);
+  const promotionCost = PROMOTION_TIERS[promotionTier].cost;
+  const upfrontCost = Math.round(rentCost + securityCost + promotionCost + artistCachet * 0.5);
 
   return {
     rentCost,
     securityCost,
     artistCachet,
+    promotionCost,
     upfrontCost,
     rentDiscountPct: Math.round((1 - rentMult) * 100),
     cachetDiscountPct: Math.round((1 - cachetMult) * 100),
@@ -105,6 +159,7 @@ export function canBookShow(
   state: GameState,
   venue: Venue,
   artist: Artist,
+  options?: { promotionTier?: PromotionTier },
 ): ShowBookabilityResult {
   const city = getCityById(venue.cityId);
   const isOwned = state.ownedVenueIds.includes(venue.id);
@@ -121,8 +176,15 @@ export function canBookShow(
         isSignedArtist,
         ownerTrust: trust,
         studiesCompleted: state.studiesCompleted,
+        promotionTier: options?.promotionTier,
       })
-    : { rentCost: 0, securityCost: 0, artistCachet: artist.cachet, upfrontCost: artist.cachet };
+    : {
+        rentCost: 0,
+        securityCost: 0,
+        artistCachet: artist.cachet,
+        promotionCost: PROMOTION_TIERS[options?.promotionTier ?? 'none'].cost,
+        upfrontCost: artist.cachet,
+      };
 
   if (!isArtistUnlocked(artist)) {
     const req = checkArtistUnlockRequirements(artist, state);
@@ -202,10 +264,18 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     studiesCompleted = [],
     sponsor = null,
     isExhausted = false,
+    promotionTier = 'none',
+    presaleStrategy = 'none',
+    cityPulse = null,
+    rivalPressurePct = 0,
+    sameCityShowsThisWeek = 1,
   } = input;
 
   const clampedPriceFactor = Math.max(0.75, Math.min(1.4, ticketPriceFactor));
+  const promoCfg = PROMOTION_TIERS[promotionTier];
+  const presaleCfg = PRESALE_STRATEGIES[presaleStrategy];
 
+  // Stage A: Potential market (artist + city/venue taste + seasonality + live cityPulse)
   const cityTaste = city.gustos_musicales[artist.primaryGenre] ?? 35;
   const secondaryTaste = artist.secondaryGenre
     ? (city.gustos_musicales[artist.secondaryGenre] ?? 25)
@@ -221,67 +291,164 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
   const genreAffinity = Math.max(0.45, Math.min(1.3, (blendedTaste / 80) * venueGenreBonus));
   const seasonalityMult = city.estacionalidad[season] ?? 1;
   const stageMod = ARTIST_STAGE_MODIFIERS[artist.stage];
-  const priceElasticity = Math.max(0.62, Math.min(1.22, 1.18 - (clampedPriceFactor - 0.8) * 0.85));
-  const promoterFactor = 0.65 + (playerReputation / 100) * 0.3 + (playerHype / 100) * 0.25;
-  const conditionFactor = 0.65 + (venue.condition / 100) * 0.35;
   const freqFactor = 0.82 + city.economia.frecuencia_baile_semanal * 0.16;
-  const djBonus = studiesCompleted.includes('study_inst_dj_mezcla') ? 1.06 : 1;
-  const sponsorLift = sponsor ? 1 + sponsor.hypeBonusPct / 100 : 1;
+  const cityDemandIndex = cityPulse?.demandIndex ?? 1.0;
+  const trendBonusApplied = cityPulse?.activeTrend === artist.primaryGenre;
+  const trendMult = trendBonusApplied ? 1.1 : 1.0;
+
+  const artistBaseAudience = 25 + Math.pow(artist.drawPower / 25, 2.75) * 35;
+  const potentialMarket = Math.max(
+    1,
+    Math.round(
+      artistBaseAudience *
+        stageMod.drawMult *
+        genreAffinity *
+        seasonalityMult *
+        freqFactor *
+        cityDemandIndex *
+        trendMult,
+    ),
+  );
+
+  // Stage B: Reach (hype + RRPP/promotion + sponsor + marketing/DJ studies)
+  const marketingStudyBonus = studiesCompleted.includes('study_marketing_nocturno') ? 0.08 : 0;
+  const djBonus = studiesCompleted.includes('study_inst_dj_mezcla') ? 0.06 : 0;
+  const sponsorReach = sponsor ? (sponsor.hypeBonusPct / 100) * 0.85 : 0;
+  const rawReachRate =
+    0.8 +
+    (playerHype / 100) * 0.22 +
+    promoCfg.reachBoost +
+    sponsorReach +
+    marketingStudyBonus +
+    djBonus;
+  const reachRate = Number(Math.max(0.65, Math.min(1.55, rawReachRate)).toFixed(3));
+  const reach = Math.round(potentialMarket * reachRate);
+
+  // Stage C: Intent (reputation + venue condition + ticket price + presale lift + energy)
+  const priceElasticity = Math.max(0.62, Math.min(1.22, 1.18 - (clampedPriceFactor - 0.8) * 0.85));
+  const repFactor = 0.82 + (playerReputation / 100) * 0.28;
+  const conditionFactor = 0.65 + (venue.condition / 100) * 0.35;
   const exhaustedMult = isExhausted ? 0.9 : 1;
+  const intent = Math.round(
+    reach * repFactor * conditionFactor * priceElasticity * presaleCfg.conversionLift * exhaustedMult,
+  );
 
-  // Step 1: Artist-driven convocatoria
-  const artistBaseAudience = Math.round(25 + Math.pow(artist.drawPower / 25, 2.75) * 35);
-  const rawDemand =
-    artistBaseAudience *
-    stageMod.drawMult *
-    genreAffinity *
-    seasonalityMult *
-    promoterFactor *
-    conditionFactor *
-    priceElasticity *
-    freqFactor *
-    djBonus *
-    sponsorLift *
-    exhaustedMult *
-    luckFactor;
+  // Stage D: Competition & saturation
+  const effectiveRivalPressurePct = Math.max(
+    0,
+    Math.min(28, rivalPressurePct + Math.max(0, sameCityShowsThisWeek - 1) * 4),
+  );
+  const competitionMult = 1 - effectiveRivalPressurePct / 100;
+  const demandAfterCompetition = Math.max(0, Math.round(intent * competitionMult));
 
-  const attendance = Math.max(0, Math.min(venue.capacity, Math.round(rawDemand)));
+  // Stage E: Conversion — presale (low volatility) vs door (weather/luck sensitive)
+  const plannedPresale = Math.round(demandAfterCompetition * presaleCfg.presaleShare);
+  const plannedDoor = Math.max(0, demandAfterCompetition - plannedPresale);
+
+  const presaleLuck = 1 + (luckFactor - 1) * 0.25;
+  const presaleRealized = Math.max(0, Math.round(plannedPresale * presaleLuck));
+  const doorRealized = Math.max(0, Math.round(plannedDoor * luckFactor));
+  const rawAttendance = presaleRealized + doorRealized;
+
+  const attendance = Math.max(0, Math.min(venue.capacity, rawAttendance));
+  const lostToCapacity = Math.max(0, rawAttendance - venue.capacity);
+  const presaleTickets = Math.min(attendance, presaleRealized);
+  const doorTickets = Math.max(0, attendance - presaleTickets);
   const occupancyRate = venue.capacity > 0 ? attendance / venue.capacity : 0;
 
-  // Step 2: Rentabilidad (P&L)
-  const ticketPrice =
+  // Stage F: Revenue & bar operational capacity
+  const baseTicketPrice =
     ECONOMY_CONFIG.ticketBaseByVenueTier[venue.tier] *
     venue.priceMultiplier *
     city.economia.precio_entrada_sugerido *
     clampedPriceFactor;
+  const presaleTicketPrice = baseTicketPrice * presaleCfg.priceMult;
 
   const ticketShare = isOwnedByPlayer ? 0.8 : 0.55;
-  const ticketRevenue = Math.round(attendance * ticketPrice * ticketShare);
+  const ticketRevenue = Math.round(
+    (presaleTickets * presaleTicketPrice + doorTickets * baseTicketPrice) * ticketShare,
+  );
 
-  const barGross =
-    attendance *
+  const barOperationalCap = Math.max(
+    40,
+    Math.round(venue.capacity * (0.72 + (venue.condition / 100) * 0.36)),
+  );
+  const normalBarAttendees = Math.min(attendance, barOperationalCap);
+  const overflowBarAttendees = Math.max(0, attendance - barOperationalCap);
+  const effectiveBarAttendees = normalBarAttendees + overflowBarAttendees * 0.55;
+  const spendPerHead =
     ECONOMY_CONFIG.barSpendPerAttendeeBase *
     city.economia.margen_barra *
     (0.85 + occupancyRate * 0.25);
+
+  const barGross = Math.round(effectiveBarAttendees * spendPerHead);
+  const barOverflowLoss = Math.round(overflowBarAttendees * 0.45 * spendPerHead * ECONOMY_CONFIG.barMarginRatio);
   const playerBarShare = isOwnedByPlayer ? 1.0 : 0.15;
   const barRevenue = Math.round(barGross * ECONOMY_CONFIG.barMarginRatio * playerBarShare);
 
-  const { rentCost, securityCost, artistCachet, upfrontCost } = computeShowCosts(
+  const { rentCost, securityCost, artistCachet, promotionCost, upfrontCost } = computeShowCosts(
     city,
     venue,
     artist,
     isOwnedByPlayer,
-    { isSignedArtist, ownerTrust, studiesCompleted },
+    { isSignedArtist, ownerTrust, studiesCompleted, promotionTier },
   );
 
   const sponsorBonus = sponsor ? sponsor.bonusCash : 0;
   const netProfit =
-    ticketRevenue + barRevenue + sponsorBonus - rentCost - securityCost - artistCachet;
+    ticketRevenue +
+    barRevenue +
+    sponsorBonus -
+    rentCost -
+    securityCost -
+    artistCachet -
+    promotionCost;
 
   const venueHeatDelta = Math.round(
     occupancyRate * venue.neighborFriction * 12 * city.economia.riesgo_clausura +
       (attendance >= venue.capacity * 0.9 ? 3 : 0),
   );
+
+  const highlights: string[] = [];
+  if (trendBonusApplied) {
+    highlights.push(`Tendencia favorable: ${artist.primaryGenre} en alza en ${city.nombre} (+10%).`);
+  }
+  if (cityDemandIndex >= 1.1) {
+    highlights.push(`Plaza caliente (demanda ${Math.round(cityDemandIndex * 100)}%).`);
+  } else if (cityDemandIndex <= 0.9) {
+    highlights.push(`Semana fría en ${city.nombre} (demanda ${Math.round(cityDemandIndex * 100)}%).`);
+  }
+  if (promotionTier !== 'none') {
+    highlights.push(`Campaña "${promoCfg.label}" amplió alcance (+${Math.round(promoCfg.reachBoost * 100)}%).`);
+  }
+  if (presaleTickets > 0) {
+    highlights.push(`Preventa aseguró ${presaleTickets} entradas anticipadas.`);
+  }
+  if (effectiveRivalPressurePct >= 8) {
+    highlights.push(`Presión rival restó ~${effectiveRivalPressurePct}% de intención.`);
+  }
+  if (lostToCapacity > 0) {
+    highlights.push(`¡Lleno total! Quedaron ~${lostToCapacity} personas afuera por capacidad.`);
+  }
+  if (overflowBarAttendees > 0 && isOwnedByPlayer) {
+    highlights.push(`Cola en barra: se perdieron ~${formatCompact(barOverflowLoss)} por cuello operativo.`);
+  }
+
+  const funnel: ShowFunnelBreakdown = {
+    potentialMarket,
+    reach,
+    reachRate,
+    intent,
+    rivalPressurePct: effectiveRivalPressurePct,
+    demandAfterCompetition,
+    presaleTickets,
+    doorTickets,
+    lostToCapacity,
+    barOperationalCap,
+    barOverflowLoss,
+    cityDemandIndex,
+    trendBonusApplied,
+  };
 
   return {
     week,
@@ -298,33 +465,51 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     genreAffinity: Number(genreAffinity.toFixed(3)),
     ticketRevenue,
     barRevenue,
+    barGross,
     rentCost,
     securityCost,
     artistCachet,
+    promotionCost,
+    promotionTier,
+    presaleStrategy,
+    presaleTickets,
+    doorTickets,
+    lostToCapacity,
+    rivalPressurePct: effectiveRivalPressurePct,
     upfrontCost,
     netProfit,
     venueHeatDelta,
     sponsorName: sponsor?.name,
     sponsorBonus: sponsorBonus || undefined,
     exhaustedPenalty: isExhausted || undefined,
+    funnel,
+    highlights,
   };
 }
 
+function formatCompact(value: number): string {
+  return `$${Math.round(value).toLocaleString('es-AR')}`;
+}
+
 export function resolveShow(input: ResolveShowInput): ShowReport {
-  const rng = createSeededRng(deriveSeed(input.rngSeed, input.week, input.venue.id));
+  const rng = createSeededRng(deriveSeed(input.rngSeed, input.week, `${input.venue.id}:luck`));
   const luckFactor = rollLuckFactor(rng, ECONOMY_CONFIG);
   return evaluateShowWithLuck(input, luckFactor);
 }
 
 export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
   const [minLuck, maxLuck] = ECONOMY_CONFIG.luckRange;
+  const midLuck = (minLuck + maxLuck) / 2;
   const low = evaluateShowWithLuck(input, minLuck);
+  const mid = evaluateShowWithLuck(input, midLuck);
   const high = evaluateShowWithLuck(input, maxLuck);
   const costs = computeShowCosts(input.city, input.venue, input.artist, input.isOwnedByPlayer, {
     isSignedArtist: input.isSignedArtist,
     ownerTrust: input.ownerTrust,
     studiesCompleted: input.studiesCompleted,
+    promotionTier: input.promotionTier,
   });
+
   return {
     minAttendance: low.attendance,
     maxAttendance: high.attendance,
@@ -335,5 +520,30 @@ export function estimateShowRange(input: ResolveShowInput): ShowRangeEstimate {
     capacity: low.capacity,
     rentDiscountPct: costs.rentDiscountPct,
     cachetDiscountPct: costs.cachetDiscountPct,
+    promotionCost: costs.promotionCost,
+    rivalPressurePct: mid.rivalPressurePct ?? 0,
+    cityDemandIndex: mid.funnel?.cityDemandIndex ?? 1,
+    trendBonusApplied: mid.funnel?.trendBonusApplied ?? false,
+    reachRate: mid.funnel?.reachRate ?? 1,
+    scenarios: {
+      conservative: {
+        attendance: low.attendance,
+        netProfit: low.netProfit,
+        presaleTickets: low.presaleTickets ?? 0,
+        doorTickets: low.doorTickets ?? low.attendance,
+      },
+      probable: {
+        attendance: mid.attendance,
+        netProfit: mid.netProfit,
+        presaleTickets: mid.presaleTickets ?? 0,
+        doorTickets: mid.doorTickets ?? mid.attendance,
+      },
+      favorable: {
+        attendance: high.attendance,
+        netProfit: high.netProfit,
+        presaleTickets: high.presaleTickets ?? 0,
+        doorTickets: high.doorTickets ?? high.attendance,
+      },
+    },
   };
 }

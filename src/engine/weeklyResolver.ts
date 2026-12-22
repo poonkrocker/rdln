@@ -13,6 +13,7 @@ import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
+  PROMOTION_TIERS,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
   canEnrollStudy,
@@ -27,7 +28,7 @@ import {
 import { evaluateEscalafonPromotion } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
 import { createSeededRng, deriveSeed, rollRange } from './rng';
-import { canBookShow, resolveShow } from './showResolver';
+import { canBookShow, computeRivalPressurePct, resolveShow } from './showResolver';
 import { runWorldEngineTick } from './worldEngine';
 
 const MAX_TRANSACTION_LOG = 180;
@@ -755,7 +756,9 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       return;
     }
 
-    const check = canBookShow(state, venue, artist);
+    const promotionTier = booking.promotionTier ?? 'none';
+    const presaleStrategy = booking.presaleStrategy ?? 'none';
+    const check = canBookShow(state, venue, artist, { promotionTier });
     if (!check.ok) {
       headlines.push({
         id: `hl_show_blocked_${currentWeek}_${idx}`,
@@ -775,6 +778,11 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         ? SPONSOR_CATALOG.find((s) => s.id === decisions.sponsorId) ?? null
         : null;
     const isExhausted = state.energy < 20;
+    const sameCityShowsThisWeek = bookingsToRun.filter((b) => {
+      const bv = state.venues.find((v) => v.id === b.venueId);
+      return bv?.cityId === city.id;
+    }).length;
+    const rivalPressurePct = computeRivalPressurePct(state, city.id, sameCityShowsThisWeek);
 
     const report = resolveShow({
       rngSeed: state.rngSeed,
@@ -792,15 +800,22 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       studiesCompleted: state.studiesCompleted,
       sponsor,
       isExhausted,
+      promotionTier,
+      presaleStrategy,
+      cityPulse: state.cityPulse[city.id] ?? null,
+      rivalPressurePct,
+      sameCityShowsThisWeek,
     });
 
     bookedArtistIds.add(artist.id);
     state.energy = clamp(state.energy - ECONOMY_CONFIG.showEnergyCost, 0, state.maxEnergy);
     state.whiteCash += report.ticketRevenue + report.barRevenue + (report.sponsorBonus ?? 0);
-    const costs = report.rentCost + report.securityCost + report.artistCachet;
+    const promoCost = report.promotionCost ?? 0;
+    const costs = report.rentCost + report.securityCost + report.artistCachet + promoCost;
     state.whiteCash -= costs;
     venue.heat = clamp(venue.heat + report.venueHeatDelta, 0, 100);
-    state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2), 0, 100);
+    const promoHype = PROMOTION_TIERS[promotionTier].hypeGain;
+    state.hype = clamp(state.hype + (report.occupancyRate >= 0.7 ? 5 : 2) + promoHype, 0, 100);
     state.reputacion = clamp(state.reputacion + (report.occupancyRate >= 0.65 ? 3 : 1), 0, 100);
     state.specialization.idolo = clamp(
       state.specialization.idolo + (report.occupancyRate >= 0.7 ? 5 : 2),
@@ -820,7 +835,10 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       category: 'show_taquilla',
       amount: report.ticketRevenue,
       currency: 'white',
-      cause: `${artist.name} en ${venue.name} (${report.attendance}/${report.capacity})`,
+      cause:
+        (report.presaleTickets ?? 0) > 0
+          ? `${artist.name} en ${venue.name} (${report.presaleTickets} prev. + ${report.doorTickets} puerta)`
+          : `${artist.name} en ${venue.name} (${report.attendance}/${report.capacity})`,
     });
     addTx({
       origin: `barra_${venue.name}`,
@@ -846,7 +864,10 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       category: 'show_costos',
       amount: -costs,
       currency: 'white',
-      cause: `Alquiler + seguridad + cachet de ${artist.name}`,
+      cause:
+        promoCost > 0
+          ? `Alquiler + seguridad + cachet + promo de ${artist.name}`
+          : `Alquiler + seguridad + cachet de ${artist.name}`,
     });
 
     headlines.push({

@@ -108,6 +108,12 @@ export function WeekSummaryModal({
                         {primaryShow.attendance}/{primaryShow.capacity} p.
                       </strong>
                     </div>
+                    {(primaryShow.presaleTickets ?? 0) > 0 && (
+                      <div className="flex justify-between text-[9px] text-[#475569] pl-2">
+                        <span>Preventa: {primaryShow.presaleTickets}</span>
+                        <span>Puerta: {primaryShow.doorTickets ?? 0}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span>Taquilla:</span>
                       <strong>{formatARS(primaryShow.ticketRevenue)}</strong>
@@ -125,13 +131,25 @@ export function WeekSummaryModal({
                     <div className="flex justify-between text-[#b91c1c] pt-0.5 border-t border-dashed border-[#94a3b8]">
                       <span>Gastos:</span>
                       <strong>
-                        -{formatARS(primaryShow.rentCost + primaryShow.securityCost + primaryShow.artistCachet)}
+                        -
+                        {formatARS(
+                          primaryShow.rentCost +
+                            primaryShow.securityCost +
+                            primaryShow.artistCachet +
+                            (primaryShow.promotionCost ?? 0),
+                        )}
                       </strong>
                     </div>
                     <div className="flex justify-between text-[9px] text-[#475569] pl-2">
                       <span>Alq. {formatARS(primaryShow.rentCost)}</span>
                       <span>Caché {formatARS(primaryShow.artistCachet)}</span>
                     </div>
+                    {(primaryShow.promotionCost ?? 0) > 0 && (
+                      <div className="flex justify-between text-[9px] text-[#475569] pl-2">
+                        <span>Promoción / RRPP:</span>
+                        <span>{formatARS(primaryShow.promotionCost ?? 0)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between font-bold text-xs bg-[#ffd23f] px-1 py-0.5 mt-1 border border-[#090e1d]">
                       <span>Neto fecha:</span>
                       <span>{formatSignedARS(primaryShow.netProfit)}</span>
@@ -140,6 +158,17 @@ export function WeekSummaryModal({
                 </div>
               </div>
             </div>
+
+            {primaryShow.highlights && primaryShow.highlights.length > 0 && (
+              <div className="win95-inset px-2 py-1.5 text-[10px] space-y-0.5 bg-[#f8fafc]">
+                <div className="font-bold uppercase text-[9px] text-[#424d66]">Por qué dio así</div>
+                {primaryShow.highlights.slice(0, 3).map((line, i) => (
+                  <div key={i} className="leading-snug text-[#1e293b]">
+                    • {line}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {summary.showReports.length > 1 && (
               <div className="win95-inset px-2 py-1 text-[10px] font-mono-num">

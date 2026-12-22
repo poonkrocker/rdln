@@ -4,12 +4,15 @@ import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
+  PRESALE_STRATEGIES,
+  PROMOTION_TIERS,
   SHOW_MIN_ESCALAFON_BY_TIER,
   SPONSOR_CATALOG,
   STUDY_CATALOG,
   canBookShow,
   canEnrollStudy,
   computeLaunderNet,
+  computeRivalPressurePct,
   checkEscalafonCriteria,
   estimateConcessionNetProfit,
   estimateShowRange,
@@ -26,7 +29,7 @@ import {
   type BotProfileSummary,
 } from '../engine';
 import type { StagedDecisions } from '../store/useGameStore';
-import type { GameState, StudyTrack } from '../types';
+import type { GameState, PresaleStrategy, PromotionTier, StudyTrack } from '../types';
 import {
   archetypeLabel,
   formatARS,
@@ -926,6 +929,9 @@ function FechaView({
 
   const [draftVenueId, setDraftVenueId] = useState<string>(venues[0]?.id ?? '');
   const [draftArtistId, setDraftArtistId] = useState<string>(firstUnlockedArtist?.id ?? '');
+  const [draftPromotion, setDraftPromotion] = useState<PromotionTier>('none');
+  const [draftPresale, setDraftPresale] = useState<PresaleStrategy>('none');
+  const [draftPriceFactor, setDraftPriceFactor] = useState<number>(1.0);
 
   const selectedVenue = venues.find((v) => v.id === draftVenueId) ?? venues[0];
   const selectedArtist = artists.find((a) => a.id === draftArtistId) ?? artists[0];
@@ -937,8 +943,15 @@ function FechaView({
     ? unlockedSponsors.find((s) => s.id === staged.sponsorId) ?? null
     : null;
 
+  const sameCityShowsCount =
+    bookings.filter((b) => game.venues.find((v) => v.id === b.venueId)?.cityId === game.activeCityId)
+      .length + 1;
+  const rivalPressurePct = computeRivalPressurePct(game, game.activeCityId, sameCityShowsCount);
+
   const bookCheck =
-    selectedVenue && selectedArtist ? canBookShow(game, selectedVenue, selectedArtist) : null;
+    selectedVenue && selectedArtist
+      ? canBookShow(game, selectedVenue, selectedArtist, { promotionTier: draftPromotion })
+      : null;
 
   const forecast =
     city && selectedVenue && selectedArtist
@@ -952,16 +965,31 @@ function FechaView({
           playerHype: game.hype,
           playerReputation: game.reputacion,
           isOwnedByPlayer: isOwned,
+          ticketPriceFactor: draftPriceFactor,
           isSignedArtist,
           ownerTrust: owner?.playerTrust ?? 0,
           studiesCompleted: game.studiesCompleted,
           sponsor: bookings.length === 0 ? activeSponsor : null,
+          promotionTier: draftPromotion,
+          presaleStrategy: draftPresale,
+          cityPulse: game.cityPulse[city.id] ?? null,
+          rivalPressurePct,
+          sameCityShowsThisWeek: sameCityShowsCount,
         })
       : null;
 
   const handleAddBooking = () => {
     if (!selectedVenue || !selectedArtist || !bookCheck?.ok || bookings.length >= maxShows) return;
-    const next = [...bookings, { venueId: selectedVenue.id, artistId: selectedArtist.id }];
+    const next = [
+      ...bookings,
+      {
+        venueId: selectedVenue.id,
+        artistId: selectedArtist.id,
+        ticketPriceFactor: draftPriceFactor,
+        promotionTier: draftPromotion,
+        presaleStrategy: draftPresale,
+      },
+    ];
     onUpdateStaged({ showBookings: next, showBooking: next[0] ?? null });
     if (next.length >= maxShows) onDone();
   };
@@ -1059,10 +1087,69 @@ function FechaView({
             </select>
           </div>
 
+          <div className="grid grid-cols-2 gap-1.5">
+            <div>
+              <label htmlFor="promo-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+                Promoción / RRPP
+              </label>
+              <select
+                id="promo-select"
+                className="w-full win95-inset px-1.5 py-1 text-[10px] font-semibold"
+                value={draftPromotion}
+                onChange={(e) => setDraftPromotion(e.target.value as PromotionTier)}
+              >
+                {(Object.keys(PROMOTION_TIERS) as PromotionTier[]).map((tier) => (
+                  <option key={tier} value={tier}>
+                    {PROMOTION_TIERS[tier].label}
+                    {PROMOTION_TIERS[tier].cost > 0
+                      ? ` (${formatARS(PROMOTION_TIERS[tier].cost)})`
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="presale-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
+                Preventa
+              </label>
+              <select
+                id="presale-select"
+                className="w-full win95-inset px-1.5 py-1 text-[10px] font-semibold"
+                value={draftPresale}
+                onChange={(e) => setDraftPresale(e.target.value as PresaleStrategy)}
+              >
+                {(Object.keys(PRESALE_STRATEGIES) as PresaleStrategy[]).map((strat) => (
+                  <option key={strat} value={strat}>
+                    {PRESALE_STRATEGIES[strat].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <label htmlFor="price-range" className="font-bold uppercase text-[#424d66] shrink-0">
+              Precio entrada
+            </label>
+            <input
+              id="price-range"
+              type="range"
+              min={0.8}
+              max={1.35}
+              step={0.05}
+              value={draftPriceFactor}
+              onChange={(e) => setDraftPriceFactor(Number(e.target.value))}
+              className="flex-1"
+            />
+            <span className="font-mono-num font-bold w-10 text-right">
+              {Math.round(draftPriceFactor * 100)}%
+            </span>
+          </div>
+
           {unlockedSponsors.length > 0 && bookings.length === 0 && (
             <div>
               <label htmlFor="s-select" className="block font-bold text-[10px] uppercase text-[#424d66] mb-0.5">
-                3. Auspiciante (opcional)
+                Auspiciante (opcional)
               </label>
               <select
                 id="s-select"
@@ -1081,27 +1168,38 @@ function FechaView({
           )}
 
           {forecast && (
-            <div className="win95-inset p-2 space-y-1">
+            <div className="win95-inset p-2 space-y-1.5">
               <div className="flex justify-between font-bold text-[11px]">
                 <span>Inversión previa</span>
                 <span className="font-mono-num text-[#111624]">{formatARS(forecast.upfrontCost)}</span>
               </div>
-              <div className="flex justify-between font-bold text-[11px]">
-                <span>Rango estimado</span>
-                <span
-                  className={`font-mono-num ${
-                    forecast.maxProfit < 0
-                      ? 'text-[#b91c1c]'
-                      : forecast.minProfit >= 0
-                        ? 'text-[#047857]'
-                        : 'text-[#b45309]'
-                  }`}
-                >
-                  {formatSignedARS(forecast.minProfit)} a {formatSignedARS(forecast.maxProfit)}
-                </span>
+              <div className="grid grid-cols-3 gap-1 text-center font-mono-num text-[9px]">
+                <div className="bg-[#f1f5f9] border border-[#94a3b8] px-1 py-0.5">
+                  <div className="text-[#475569] font-bold">Conserv.</div>
+                  <div className={forecast.scenarios.conservative.netProfit >= 0 ? 'text-[#047857] font-bold' : 'text-[#b91c1c] font-bold'}>
+                    {formatSignedARS(forecast.scenarios.conservative.netProfit)}
+                  </div>
+                  <div className="text-[#475569]">{forecast.scenarios.conservative.attendance}p</div>
+                </div>
+                <div className="bg-[#fef3c7] border border-[#b45309] px-1 py-0.5">
+                  <div className="text-[#92400e] font-bold">Probable</div>
+                  <div className={forecast.scenarios.probable.netProfit >= 0 ? 'text-[#047857] font-bold' : 'text-[#b91c1c] font-bold'}>
+                    {formatSignedARS(forecast.scenarios.probable.netProfit)}
+                  </div>
+                  <div className="text-[#78350f]">{forecast.scenarios.probable.attendance}p</div>
+                </div>
+                <div className="bg-[#dcfce7] border border-[#15803d] px-1 py-0.5">
+                  <div className="text-[#166534] font-bold">Favorable</div>
+                  <div className={forecast.scenarios.favorable.netProfit >= 0 ? 'text-[#047857] font-bold' : 'text-[#b91c1c] font-bold'}>
+                    {formatSignedARS(forecast.scenarios.favorable.netProfit)}
+                  </div>
+                  <div className="text-[#14532d]">{forecast.scenarios.favorable.attendance}p</div>
+                </div>
               </div>
-              <div className="font-mono-num text-[10px] text-[#424d66]">
-                Público est.: {forecast.minAttendance}–{forecast.maxAttendance}/{forecast.capacity} · Afinidad{' '}
+              <div className="font-mono-num text-[9px] text-[#424d66]">
+                Demanda plaza {Math.round(forecast.cityDemandIndex * 100)}%
+                {forecast.trendBonusApplied ? ' (tendencia +10%)' : ''} · Alcance{' '}
+                {Math.round(forecast.reachRate * 100)}% · Rival -{forecast.rivalPressurePct}% · Afinidad{' '}
                 {Math.round(forecast.genreAffinity * 100)}%
                 {forecast.rentDiscountPct > 0 ? ` · Alq -${forecast.rentDiscountPct}%` : ''}
                 {forecast.cachetDiscountPct > 0 ? ` · Caché -${forecast.cachetDiscountPct}%` : ''}

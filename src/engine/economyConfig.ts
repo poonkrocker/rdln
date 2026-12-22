@@ -72,6 +72,33 @@ export const SHOW_MIN_ESCALAFON_BY_TIER: Record<VenueTier, number> = {
   large: 7,
 };
 
+export interface PromotionTierConfig {
+  label: string;
+  cost: number;
+  reachBoost: number;
+  hypeGain: number;
+}
+
+export const PROMOTION_TIERS: Record<'none' | 'callejera' | 'redes' | 'pauta_fuerte', PromotionTierConfig> = {
+  none: { label: 'Sin campaña', cost: 0, reachBoost: 0, hypeGain: 0 },
+  callejera: { label: 'Volantes y previa', cost: 45_000, reachBoost: 0.14, hypeGain: 1 },
+  redes: { label: 'Redes y RRPP', cost: 110_000, reachBoost: 0.28, hypeGain: 2 },
+  pauta_fuerte: { label: 'Pauta fuerte + radio', cost: 220_000, reachBoost: 0.44, hypeGain: 3 },
+};
+
+export interface PresaleStrategyConfig {
+  label: string;
+  presaleShare: number;
+  priceMult: number;
+  conversionLift: number;
+}
+
+export const PRESALE_STRATEGIES: Record<'none' | 'anticipada' | 'agresiva', PresaleStrategyConfig> = {
+  none: { label: 'Solo puerta', presaleShare: 0, priceMult: 1.0, conversionLift: 1.0 },
+  anticipada: { label: 'Preventa estándar', presaleShare: 0.42, priceMult: 0.88, conversionLift: 1.08 },
+  agresiva: { label: 'Preventa promo', presaleShare: 0.62, priceMult: 0.78, conversionLift: 1.18 },
+};
+
 export const ECONOMY_CONFIG: EconomyConfig = {
   baseWeeklyLivingCost: 110_000,
   baseLegalGigPay: 145_000,
