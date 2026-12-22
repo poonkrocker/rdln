@@ -34,7 +34,7 @@ import {
 } from './economyConfig';
 import { advanceNarrativeChainAfterChoice, tickNarrativeChains } from './narrativeChains';
 import { NPC_ALLIANCE_CONFIG, recordOwnerMemory } from './npcCompetition';
-import { evaluateEscalafonPromotion } from './progression';
+import { evaluateEscalafonPromotion, getDominantSpecialization } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
 import { createSeededRng, deriveSeed, rollRange } from './rng';
 import { canBookShow, computeRivalPressurePct, resolveShow } from './showResolver';
@@ -1036,6 +1036,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       );
     }).length;
     const rivalPressurePct = computeRivalPressurePct(state, city.id, artist.primaryGenre);
+    const domSpec = getDominantSpecialization(state);
 
     const report = resolveShow({
       rngSeed: state.rngSeed,
@@ -1058,6 +1059,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       cityPulse: state.cityPulse[city.id] ?? null,
       rivalPressurePct,
       sameCityShowsThisWeek,
+      activeSpecPerk: domSpec.active ? domSpec.key : null,
     });
 
     bookedArtistIds.add(artist.id);

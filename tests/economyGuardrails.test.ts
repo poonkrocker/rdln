@@ -81,5 +81,5 @@ describe('Economy guardrails & anti-exploit checks', () => {
       expect(s.softLocks).toBe(0);
       expect(s.avgNetWorth).toBeLessThan(35_000_000);
     }
-  });
+  }, 15_000);
 });

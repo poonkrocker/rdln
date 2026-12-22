@@ -65,3 +65,43 @@ export function evaluateEscalafonPromotion(state: GameState): number {
   }
   return current;
 }
+
+export type SpecializationKey = 'magnate' | 'idolo' | 'titiritero';
+
+export interface DominantSpecializationInfo {
+  key: SpecializationKey;
+  label: string;
+  score: number;
+  active: boolean;
+  perkSummary: string;
+}
+
+export function getDominantSpecialization(state: GameState): DominantSpecializationInfo {
+  const { magnate, idolo, titiritero } = state.specialization;
+  const entries: Array<{ key: SpecializationKey; label: string; score: number; perkSummary: string }> = [
+    {
+      key: 'magnate',
+      label: 'Magnate',
+      score: magnate,
+      perkSummary: '-8% alquiler de locales (activo desde 40)',
+    },
+    {
+      key: 'idolo',
+      label: 'Ídolo',
+      score: idolo,
+      perkSummary: '+8% alcance orgánico en fechas (activo desde 40)',
+    },
+    {
+      key: 'titiritero',
+      label: 'Titiritero',
+      score: titiritero,
+      perkSummary: '-4 pts presión rival en la plaza (activo desde 40)',
+    },
+  ];
+  entries.sort((a, b) => b.score - a.score);
+  const top = entries[0]!;
+  return {
+    ...top,
+    active: top.score >= 40,
+  };
+}

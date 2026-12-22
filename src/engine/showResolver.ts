@@ -45,6 +45,7 @@ export interface ResolveShowInput {
   cityPulse?: CityPulseState | null;
   rivalPressurePct?: number;
   sameCityShowsThisWeek?: number;
+  activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
 }
 
 export interface ShowBookabilityResult {
@@ -115,6 +116,7 @@ export function computeShowCosts(
     ownerTrust?: number;
     studiesCompleted?: string[];
     promotionTier?: PromotionTier;
+    activeSpecPerk?: 'magnate' | 'idolo' | 'titiritero' | null;
   },
 ): {
   rentCost: number;
@@ -133,6 +135,7 @@ export function computeShowCosts(
   let rentMult = 1;
   if (!isOwnedByPlayer && trust >= 40) rentMult *= 0.85;
   if (studies.includes('study_carrera_gerencia_nocturna')) rentMult *= 0.85;
+  if (options?.activeSpecPerk === 'magnate') rentMult *= 0.92;
 
   const baseRent = isOwnedByPlayer
     ? ECONOMY_CONFIG.rentBaseByVenueTier[venue.tier] * venue.rentIndex * 0.22
@@ -280,6 +283,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     cityPulse = null,
     rivalPressurePct = 0,
     sameCityShowsThisWeek = 1,
+    activeSpecPerk = null,
   } = input;
 
   const clampedPriceFactor = Math.max(0.75, Math.min(1.4, ticketPriceFactor));
@@ -324,9 +328,10 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     ),
   );
 
-  // Stage B: Reach (hype + RRPP/promotion + sponsor + marketing/DJ studies)
+  // Stage B: Reach (hype + RRPP/promotion + sponsor + marketing/DJ studies + Ídolo perk)
   const marketingStudyBonus = studiesCompleted.includes('study_marketing_nocturno') ? 0.08 : 0;
   const djBonus = studiesCompleted.includes('study_inst_dj_mezcla') ? 0.06 : 0;
+  const specReachBonus = activeSpecPerk === 'idolo' ? 0.08 : 0;
   const sponsorReach = sponsor ? (sponsor.hypeBonusPct / 100) * 0.85 : 0;
   const rawReachRate =
     0.8 +
@@ -334,7 +339,8 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     promoCfg.reachBoost +
     sponsorReach +
     marketingStudyBonus +
-    djBonus;
+    djBonus +
+    specReachBonus;
   const reachRate = Number(Math.max(0.65, Math.min(1.55, rawReachRate)).toFixed(3));
   const reach = Math.round(potentialMarket * reachRate);
 
@@ -347,10 +353,11 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     reach * repFactor * conditionFactor * priceElasticity * presaleCfg.conversionLift * exhaustedMult,
   );
 
-  // Stage D: Competition & saturation (applied once here, never double-counted)
+  // Stage D: Competition & saturation (applied once here, reduced by Titiritero perk)
+  const specPressureCut = activeSpecPerk === 'titiritero' ? 4 : 0;
   const effectiveRivalPressurePct = Math.max(
     0,
-    Math.min(28, rivalPressurePct + Math.max(0, sameCityShowsThisWeek - 1) * 5),
+    Math.min(28, rivalPressurePct - specPressureCut + Math.max(0, sameCityShowsThisWeek - 1) * 5),
   );
   const competitionMult = 1 - effectiveRivalPressurePct / 100;
   const demandAfterCompetition = Math.max(0, Math.round(intent * competitionMult));
@@ -405,7 +412,7 @@ function evaluateShowWithLuck(input: ResolveShowInput, luckFactor: number): Show
     venue,
     artist,
     isOwnedByPlayer,
-    { isSignedArtist, ownerTrust, studiesCompleted, promotionTier },
+    { isSignedArtist, ownerTrust, studiesCompleted, promotionTier, activeSpecPerk },
   );
 
   const sponsorBonus = sponsor ? sponsor.bonusCash : 0;

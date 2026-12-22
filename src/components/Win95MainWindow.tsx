@@ -24,6 +24,7 @@ import {
   getCities,
   getCityById,
   getCollabCost,
+  getDominantSpecialization,
   getExtraGigs,
   getMaxBarConcessions,
   getMaxWeeklyShows,
@@ -1595,6 +1596,47 @@ function DiarioView({ game }: { game: GameState }) {
           {hl.text}
         </div>
       ))}
+
+      <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">Tu perfil y equipo</div>
+      {(() => {
+        const spec = getDominantSpecialization(game);
+        const activeChains = (game.narrativeChains ?? []).filter((c) => c.status === 'active');
+        const staff: string[] = [`Mano der. (${game.rightHandLoyalty}%)`];
+        if (game.hasLawyer) staff.push('Abogado');
+        if (game.hasAccountant) staff.push('Contador');
+        if (game.securityLevel > 0) staff.push(`Custodia N${game.securityLevel}`);
+        return (
+          <>
+            <div className="win95-inset p-2 space-y-0.5 bg-[#f8fafc] text-[10px]">
+              <div className="flex justify-between font-bold">
+                <span>
+                  Perfil: {spec.label} ({spec.score}/100)
+                </span>
+                <span className={spec.active ? 'text-[#047857]' : 'text-[#64748b]'}>
+                  {spec.active ? 'Perk activo' : 'En desarrollo'}
+                </span>
+              </div>
+              <div className="text-[#475569]">{spec.perkSummary}</div>
+              <div className="text-[#334155]">Equipo: {staff.join(' · ')}</div>
+            </div>
+            {activeChains.length > 0 && (
+              <div className="win95-inset p-2 space-y-1 bg-[#fef3c7] text-[10px]">
+                <div className="font-bold uppercase text-[9px] text-[#92400e]">
+                  Historias en curso ({activeChains.length})
+                </div>
+                {activeChains.map((c) => (
+                  <div key={c.id} className="flex justify-between text-[#78350f]">
+                    <span className="truncate font-semibold">{c.title}</span>
+                    <span className="font-mono-num shrink-0 pl-2">
+                      Cap. {c.stage}/2 · Sem.{c.nextChapterWeek}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       <div className="text-[11px] font-bold uppercase text-[#424d66] pt-1">Pulso de las 4 plazas</div>
       <div className="grid grid-cols-1 gap-1.5">
