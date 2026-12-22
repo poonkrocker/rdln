@@ -8,11 +8,12 @@ import {
   buildInitialCityPulse,
   createInitialGameState,
 } from './initialState';
+import { hydrateNpcOwner } from './npcCompetition';
 
 /**
  * Pure schema migration pipeline.
- * Upgrades partial v0/v1/v2 saves to CURRENT_SCHEMA_VERSION and backfills
- * newly added cities, owners, venues, lots, artists, and ecosystem metadata.
+ * Upgrades partial v0/v1/v2/v3 saves to CURRENT_SCHEMA_VERSION and backfills
+ * newly added cities, owners, venues, lots, artists, and ecosystem/NPC metadata.
  */
 export function migrateGameState(input: unknown): GameState {
   if (!input || typeof input !== 'object') {
@@ -25,19 +26,19 @@ export function migrateGameState(input: unknown): GameState {
   const base = createInitialGameState(seed, activeCity);
 
   const world = getInitialWorldVenues();
-  const existingOwners = Array.isArray(raw.owners) ? raw.owners : [];
-  const existingOwnerIds = new Set(existingOwners.map((o) => o.id));
-  const mergedOwners = [
-    ...existingOwners,
-    ...world.owners.filter((o) => !existingOwnerIds.has(o.id)),
-  ];
-
   const existingVenues = Array.isArray(raw.venues) ? raw.venues : [];
   const existingVenueIds = new Set(existingVenues.map((v) => v.id));
   const mergedVenues = [
     ...existingVenues,
     ...world.venues.filter((v) => !existingVenueIds.has(v.id)),
   ];
+
+  const existingOwners = Array.isArray(raw.owners) ? raw.owners : [];
+  const existingOwnerIds = new Set(existingOwners.map((o) => o.id));
+  const mergedOwners = [
+    ...existingOwners,
+    ...world.owners.filter((o) => !existingOwnerIds.has(o.id)),
+  ].map((o) => hydrateNpcOwner(o, mergedVenues));
 
   const existingLots = Array.isArray(raw.availableLots) ? raw.availableLots : [];
   const existingLotIds = new Set(existingLots.map((l) => l.id));

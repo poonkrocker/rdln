@@ -85,13 +85,23 @@ export interface ShowRangeEstimate {
 }
 
 export function computeRivalPressurePct(
-  state: Pick<GameState, 'owners' | 'activeCityId'>,
+  state: Pick<GameState, 'owners' | 'activeCityId' | 'week'>,
   cityId: string,
+  genre?: Artist['primaryGenre'],
 ): number {
-  const rivals = state.owners.filter((o) => o.cityId === cityId);
+  const rivals = state.owners.filter(
+    (o) => o.cityId === cityId && !o.relationshipMemory?.allianceActive,
+  );
   const hostileCount = rivals.filter((o) => o.rivalHostility >= 45).length;
   const activeRivals = rivals.filter((o) => o.heat < 60 && o.cash >= 300_000).length;
-  const raw = hostileCount * 4 + Math.min(2, activeRivals) * 2;
+  const competingShowPressure = rivals.reduce((sum, o) => {
+    if (!o.scheduledShow || o.scheduledShow.week !== state.week) return sum;
+    if (genre && o.scheduledShow.genre === genre) {
+      return sum + o.scheduledShow.strength;
+    }
+    return sum + 2;
+  }, 0);
+  const raw = hostileCount * 4 + Math.min(2, activeRivals) * 2 + competingShowPressure;
   return Math.max(0, Math.min(24, raw));
 }
 

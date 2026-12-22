@@ -5,6 +5,7 @@ export * from './dataLoader';
 export * from './economyConfig';
 export * from './initialState';
 export * from './migrations';
+export * from './npcCompetition';
 export * from './progression';
 export * from './riskResolver';
 export { createSeededRng, deriveSeed, hashSeed, rollRange } from './rng';

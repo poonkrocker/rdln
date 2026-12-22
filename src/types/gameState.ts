@@ -250,6 +250,7 @@ export interface WeeklyDecisions {
   inviteOwnerId?: string | null;
   sabotageOwnerId?: string | null;
   mendRelationOwnerId?: string | null;
+  allyOwnerId?: string | null;
   payBail?: boolean;
   // Phase 2 — Musical ecosystem
   tourArtistId?: string | null;

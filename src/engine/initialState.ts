@@ -2,8 +2,9 @@ import type { CityId, CityPulseState, GameState, MusicGenre } from '../types';
 import { hydrateArtistEcosystem } from './artistEcosystem';
 import { getCities, getInitialArtists, getInitialWorldVenues } from './dataLoader';
 import { getSeasonForWeek } from './economyConfig';
+import { hydrateNpcOwner } from './npcCompetition';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export function buildInitialCityPulse(): Record<string, CityPulseState> {
   const pulse: Record<string, CityPulseState> = {};
@@ -26,6 +27,7 @@ export function createInitialGameState(
 ): GameState {
   const world = getInitialWorldVenues();
   const artists = getInitialArtists().map((a) => hydrateArtistEcosystem(a));
+  const owners = world.owners.map((o) => hydrateNpcOwner(o, world.venues));
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -76,7 +78,7 @@ export function createInitialGameState(
     isDead: false,
     deathReason: null,
 
-    owners: world.owners,
+    owners,
     venues: world.venues,
     availableLots: world.availableLots,
     artists,

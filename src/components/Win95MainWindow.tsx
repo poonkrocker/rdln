@@ -5,6 +5,7 @@ import {
   CONCESSION_CONFIG,
   ECONOMY_CONFIG,
   LEGAL_AND_ARREST_CONFIG,
+  NPC_ALLIANCE_CONFIG,
   PRESALE_STRATEGIES,
   PROMOTION_TIERS,
   SHOW_MIN_ESCALAFON_BY_TIER,
@@ -26,6 +27,7 @@ import {
   getExtraGigs,
   getMaxBarConcessions,
   getMaxWeeklyShows,
+  getOwnerGoalLabel,
   getTourCost,
   isArtistUnlocked,
   isArtistVisibleToPlayer,
@@ -717,78 +719,126 @@ function ContactosView({
 
       {/* NPC Owners */}
       <div className="text-[11px] font-bold uppercase text-[#424d66]">Dueños de la plaza</div>
-      {owners.map((o) => (
-        <div key={o.id} className="win95-inset p-2 space-y-1.5">
-          <div className="flex justify-between items-baseline">
-            <span className="font-bold">
-              {o.name}
-              {o.playerTrust >= 65 && (
-                <span className="ml-1 px-1 bg-[#86efac] border border-[#14532d] text-[9px]">-1 Esc.</span>
-              )}
-              {o.playerTrust >= 40 && o.playerTrust < 65 && (
-                <span className="ml-1 px-1 bg-[#fde68a] border border-[#78350f] text-[9px]">-15% alq.</span>
-              )}
-            </span>
-            <span className="text-[10px] text-[#424d66]">{archetypeLabel(o.archetype)}</span>
+      {owners.map((o) => {
+        const mem = o.relationshipMemory;
+        const canAlly =
+          o.playerTrust >= NPC_ALLIANCE_CONFIG.minTrust &&
+          !mem?.allianceActive &&
+          game.whiteCash >= NPC_ALLIANCE_CONFIG.cost;
+        return (
+          <div key={o.id} className="win95-inset p-2 space-y-1.5">
+            <div className="flex justify-between items-baseline gap-1">
+              <span className="font-bold">
+                {o.name}
+                {mem?.allianceActive && (
+                  <span className="ml-1 px-1 bg-[#bfdbfe] border border-[#1d4ed8] text-[9px] text-[#1e3a8a]">
+                    Aliado
+                  </span>
+                )}
+                {!mem?.allianceActive && o.playerTrust >= 65 && (
+                  <span className="ml-1 px-1 bg-[#86efac] border border-[#14532d] text-[9px]">-1 Esc.</span>
+                )}
+                {!mem?.allianceActive && o.playerTrust >= 40 && o.playerTrust < 65 && (
+                  <span className="ml-1 px-1 bg-[#fde68a] border border-[#78350f] text-[9px]">-15% alq.</span>
+                )}
+              </span>
+              <span className="text-[10px] text-[#424d66]">{archetypeLabel(o.archetype)}</span>
+            </div>
+            <div className="flex justify-between text-[10px] font-mono-num">
+              <span>Confianza: <strong>{o.playerTrust}</strong></span>
+              <span>Hostilidad: <strong>{o.rivalHostility}</strong></span>
+              <span>Legal: <strong>{o.legalTrouble}</strong></span>
+            </div>
+            <div className="flex justify-between text-[9px] text-[#475569] font-mono-num">
+              <span>Objetivo: <strong>{getOwnerGoalLabel(o.goal)}</strong></span>
+              <span>
+                Fav:{mem?.favors ?? 0} · Trai:{mem?.betrayals ?? 0}
+                {mem?.truceActive ? ' · Tregua' : ''}
+              </span>
+            </div>
+            {o.scheduledShow && o.scheduledShow.week >= game.week && (
+              <div className="text-[9px] bg-[#fef3c7] border border-[#b45309] px-1.5 py-0.5 text-[#78350f] font-semibold">
+                Compite Sem.{o.scheduledShow.week}: {genreLabel(o.scheduledShow.genre)} en {o.scheduledShow.venueName}
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                disabled={game.whiteCash < ECONOMY_CONFIG.contactInviteCost}
+                onClick={() =>
+                  onUpdateStaged({
+                    inviteOwnerId: staged.inviteOwnerId === o.id ? null : o.id,
+                    mendRelationOwnerId: null,
+                    sabotageOwnerId: null,
+                    allyOwnerId: null,
+                  })
+                }
+                className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                  staged.inviteOwnerId === o.id ? 'win95-btn-active' : ''
+                }`}
+                title="Sumar +12 Confianza, -10 Hostilidad y +3 Calle"
+              >
+                Previa $45k · 2⚡
+              </button>
+              <button
+                type="button"
+                disabled={game.whiteCash < ECONOMY_CONFIG.mendRelationCost}
+                onClick={() =>
+                  onUpdateStaged({
+                    mendRelationOwnerId: staged.mendRelationOwnerId === o.id ? null : o.id,
+                    inviteOwnerId: null,
+                    sabotageOwnerId: null,
+                    allyOwnerId: null,
+                  })
+                }
+                className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                  staged.mendRelationOwnerId === o.id ? 'win95-btn-active' : ''
+                }`}
+              >
+                Tregua $140k
+              </button>
+              <button
+                type="button"
+                disabled={game.whiteCash < ECONOMY_CONFIG.sabotageCost}
+                onClick={() =>
+                  onUpdateStaged({
+                    sabotageOwnerId: staged.sabotageOwnerId === o.id ? null : o.id,
+                    inviteOwnerId: null,
+                    mendRelationOwnerId: null,
+                    allyOwnerId: null,
+                  })
+                }
+                className={`win95-btn py-1 px-1 text-[9px] font-bold ${
+                  staged.sabotageOwnerId === o.id ? 'win95-btn-danger' : ''
+                }`}
+              >
+                Apretar $95k
+              </button>
+            </div>
+            {o.playerTrust >= NPC_ALLIANCE_CONFIG.minTrust && !mem?.allianceActive && (
+              <button
+                type="button"
+                disabled={!canAlly}
+                onClick={() =>
+                  onUpdateStaged({
+                    allyOwnerId: staged.allyOwnerId === o.id ? null : o.id,
+                    inviteOwnerId: null,
+                    mendRelationOwnerId: null,
+                    sabotageOwnerId: null,
+                  })
+                }
+                className={`win95-btn w-full py-1 text-[9px] font-bold ${
+                  staged.allyOwnerId === o.id ? 'win95-btn-active' : ''
+                }`}
+              >
+                {staged.allyOwnerId === o.id
+                  ? 'Alianza lista ✓'
+                  : `Cerrar alianza (${formatARS(NPC_ALLIANCE_CONFIG.cost)} · 1⚡)`}
+              </button>
+            )}
           </div>
-          <div className="flex justify-between text-[10px] font-mono-num">
-            <span>Confianza: <strong>{o.playerTrust}</strong></span>
-            <span>Hostilidad: <strong>{o.rivalHostility}</strong></span>
-            <span>Legal: <strong>{o.legalTrouble}</strong></span>
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            <button
-              type="button"
-              disabled={game.whiteCash < ECONOMY_CONFIG.contactInviteCost}
-              onClick={() =>
-                onUpdateStaged({
-                  inviteOwnerId: staged.inviteOwnerId === o.id ? null : o.id,
-                  mendRelationOwnerId: null,
-                  sabotageOwnerId: null,
-                })
-              }
-              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
-                staged.inviteOwnerId === o.id ? 'win95-btn-active' : ''
-              }`}
-              title="Sumar +12 Confianza, -10 Hostilidad y +3 Calle"
-            >
-              Previa $45k · 2⚡
-            </button>
-            <button
-              type="button"
-              disabled={game.whiteCash < ECONOMY_CONFIG.mendRelationCost}
-              onClick={() =>
-                onUpdateStaged({
-                  mendRelationOwnerId: staged.mendRelationOwnerId === o.id ? null : o.id,
-                  inviteOwnerId: null,
-                  sabotageOwnerId: null,
-                })
-              }
-              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
-                staged.mendRelationOwnerId === o.id ? 'win95-btn-active' : ''
-              }`}
-            >
-              Tregua $140k
-            </button>
-            <button
-              type="button"
-              disabled={game.whiteCash < ECONOMY_CONFIG.sabotageCost}
-              onClick={() =>
-                onUpdateStaged({
-                  sabotageOwnerId: staged.sabotageOwnerId === o.id ? null : o.id,
-                  inviteOwnerId: null,
-                  mendRelationOwnerId: null,
-                })
-              }
-              className={`win95-btn py-1 px-1 text-[9px] font-bold ${
-                staged.sabotageOwnerId === o.id ? 'win95-btn-danger' : ''
-              }`}
-            >
-              Apretar $95k
-            </button>
-          </div>
-        </div>
-      ))}
+        );
+      })}
 
       {/* Sponsors */}
       <div className="text-[11px] font-bold uppercase text-[#424d66]">Auspiciantes barriales</div>
@@ -1040,7 +1090,11 @@ function FechaView({
   const sameCityShowsCount =
     bookings.filter((b) => game.venues.find((v) => v.id === b.venueId)?.cityId === game.activeCityId)
       .length + 1;
-  const rivalPressurePct = computeRivalPressurePct(game, game.activeCityId);
+  const rivalPressurePct = computeRivalPressurePct(
+    game,
+    game.activeCityId,
+    selectedArtist?.primaryGenre,
+  );
 
   const bookCheck =
     selectedVenue && selectedArtist

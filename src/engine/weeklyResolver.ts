@@ -32,6 +32,7 @@ import {
   getSeasonForWeek,
   rollLuckFactor,
 } from './economyConfig';
+import { NPC_ALLIANCE_CONFIG, recordOwnerMemory } from './npcCompetition';
 import { evaluateEscalafonPromotion } from './progression';
 import { evaluateAmbushAndHardGameOver, evaluateRaidCheck, triggerArrest } from './riskResolver';
 import { createSeededRng, deriveSeed, rollRange } from './rng';
@@ -864,6 +865,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       state.energy = clamp(state.energy - ECONOMY_CONFIG.contactInviteEnergyCost, 0, state.maxEnergy);
       contact.playerTrust = clamp(contact.playerTrust + 12, 0, 100);
       contact.rivalHostility = clamp(contact.rivalHostility - 10, 0, 100);
+      recordOwnerMemory(contact, 'favor', currentWeek);
       state.calle = clamp(state.calle + 3, 0, 100);
       addTx({
         origin: 'caja_blanca',
@@ -895,6 +897,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       rival.rivalHostility = clamp(rival.rivalHostility + 22, 0, 100);
       rival.legalTrouble = clamp(rival.legalTrouble + 14, 0, 100);
       rival.heat = clamp(rival.heat + 12, 0, 100);
+      recordOwnerMemory(rival, 'betrayal', currentWeek);
       state.playerHeat = clamp(state.playerHeat + 8, 0, 100);
       state.specialization.titiritero = clamp(state.specialization.titiritero + 5, 0, 100);
       addTx({
@@ -919,6 +922,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
       state.energy = clamp(state.energy - ECONOMY_CONFIG.mendRelationEnergyCost, 0, state.maxEnergy);
       rival.rivalHostility = clamp(rival.rivalHostility - 20, 0, 100);
       rival.playerTrust = clamp(rival.playerTrust + 14, 0, 100);
+      recordOwnerMemory(rival, 'truce', currentWeek);
       state.rightHandLoyalty = clamp(state.rightHandLoyalty + 4, 0, 100);
       addTx({
         origin: 'caja_blanca',
@@ -927,6 +931,42 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         amount: -ECONOMY_CONFIG.mendRelationCost,
         currency: 'white',
         cause: `Tregua formal con ${rival.name}`,
+      });
+    }
+  }
+
+  // Phase 3: Formal Alliance with a trusted NPC owner
+  if (
+    decisions.allyOwnerId &&
+    state.whiteCash >= NPC_ALLIANCE_CONFIG.cost &&
+    state.energy >= NPC_ALLIANCE_CONFIG.energyCost
+  ) {
+    const partner = state.owners.find((o) => o.id === decisions.allyOwnerId);
+    if (
+      partner &&
+      partner.playerTrust >= NPC_ALLIANCE_CONFIG.minTrust &&
+      !partner.relationshipMemory?.allianceActive
+    ) {
+      state.whiteCash -= NPC_ALLIANCE_CONFIG.cost;
+      state.energy = clamp(state.energy - NPC_ALLIANCE_CONFIG.energyCost, 0, state.maxEnergy);
+      partner.rivalHostility = clamp(partner.rivalHostility - 25, 0, 100);
+      partner.scheduledShow = null;
+      recordOwnerMemory(partner, 'alliance', currentWeek);
+      state.specialization.titiritero = clamp(state.specialization.titiritero + 8, 0, 100);
+      addTx({
+        origin: 'caja_blanca',
+        destination: partner.name,
+        category: 'contacto',
+        amount: -NPC_ALLIANCE_CONFIG.cost,
+        currency: 'white',
+        cause: `Alianza estratégica con ${partner.name}`,
+      });
+      headlines.push({
+        id: `hl_alliance_${partner.id}_${currentWeek}`,
+        week: currentWeek,
+        cityId: partner.cityId,
+        severity: 'oportunidad',
+        text: `¡Alianza cerrada con ${partner.name}! Ya no te compite fechas en la plaza.`,
       });
     }
   }
@@ -994,7 +1034,7 @@ export function resolveWeek(inputState: GameState, decisions: WeeklyDecisions): 
         ba.stage !== 'retirado'
       );
     }).length;
-    const rivalPressurePct = computeRivalPressurePct(state, city.id);
+    const rivalPressurePct = computeRivalPressurePct(state, city.id, artist.primaryGenre);
 
     const report = resolveShow({
       rngSeed: state.rngSeed,

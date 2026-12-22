@@ -2,6 +2,7 @@ import type { GameState, MusicGenre, WeeklyHeadline } from '../types';
 import { isArtistUnlocked, processArtistUnlocks } from './artistUnlocks';
 import { getCities } from './dataLoader';
 import { ARTIST_STAGE_MODIFIERS } from './economyConfig';
+import { runNpcCompetitionTick } from './npcCompetition';
 import { createSeededRng, deriveSeed } from './rng';
 
 const ALL_GENRES: MusicGenre[] = [
@@ -87,6 +88,9 @@ export function runWorldEngineTick(
       owner.rivalHostility = Math.max(0, owner.rivalHostility - 1);
     }
   }
+
+  // Phase 3: Autonomous NPC goals, competing shows & rival artist signings
+  runNpcCompetitionTick(state, headlines, rng);
 
   // 2. Synthetic persistent simulation for all cities (especially non-active ones)
   for (const city of cities) {

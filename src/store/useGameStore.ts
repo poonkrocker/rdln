@@ -62,6 +62,7 @@ const DEFAULT_STAGED: StagedDecisions = {
   inviteOwnerId: null,
   sabotageOwnerId: null,
   mendRelationOwnerId: null,
+  allyOwnerId: null,
   payBail: false,
   tourArtistId: null,
   tourTargetCityId: null,
